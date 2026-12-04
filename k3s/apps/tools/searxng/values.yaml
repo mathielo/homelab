@@ -29,7 +29,7 @@ app-template:
         searxng:
           image:
             repository: searxng/searxng
-            tag: "2026.12.1-6438ff578"
+            tag: "2026.12.3-e4b326b57"
           env:
             SEARXNG_PORT: "8080"
             # Increase concurrent working threads when processing image results
