@@ -439,6 +439,14 @@ want=$(sed -nE 's/^k3s_version: "(.*)"/\1/p' ansible/group_vars/all/k3s.yml)
 kubectl get nodes -o json | jq -r --arg w "$want" '.items[]|select(.status.nodeInfo.kubeletVersion!=$w)|"\(.metadata.name)\t\(.status.nodeInfo.kubeletVersion) (git: \($w))"'
 ```
 
+A release that is not `deployed` is a failed upgrade. That includes the HelmCharts k3s
+packages itself (`kube-system`), whose klipper-helm job retries every few seconds and never
+alerts. Any line is 🟡; `helm history -n <ns> <name>` gives the error:
+
+```
+helm list -A -o json | jq -r '.[]|select(.status!="deployed")|"\(.namespace)/\(.name)\t\(.chart)\t\(.status)"'
+```
+
 ## 5. Longhorn (treat as critical — history of unclean-shutdown DB corruption)
 
 ```
