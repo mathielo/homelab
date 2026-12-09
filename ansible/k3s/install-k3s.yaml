@@ -190,6 +190,24 @@
         path: /tmp/coredns-custom.yaml
         state: absent
 
+    # k3s v1.37.3 packages gateway-api-crd with forceConflicts, which its
+    # klipper-helm job passes without server-side apply, so every upgrade
+    # fails and retries every few seconds (k3s-io/k3s#15101). Delete this
+    # task and the file once a k3s release ships klipper-helm#151.
+    - name: Override packaged gateway-api-crd forceConflicts
+      copy:
+        dest: /var/lib/k3s/server/manifests/gateway-api-crd-config.yaml
+        mode: "0600"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChartConfig
+          metadata:
+            name: gateway-api-crd
+            namespace: kube-system
+          spec:
+            forceConflicts: false
+            failurePolicy: retry
+
     - name: Read k3s join token
       slurp:
         src: /var/lib/k3s/server/node-token
