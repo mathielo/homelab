@@ -41,6 +41,7 @@ LONGHORN_NS=("media" "dashboard" "monitoring" "tools")
 #   ssh k3s-node-02 'sudo exportfs -v'
 R0_LOCAL_MOUNT="/mnt/n02r0"
 R0_LOCAL_AUTOMOUNT="mnt-n02r0.automount"
+R0_LOCAL_MOUNT_UNIT="mnt-n02r0.mount"
 R0_EXPORT_CLIENT="10.10.50.180"
 
 # k3s nodes in shutdown order: agents first, then server.
@@ -177,8 +178,11 @@ log "=== Step 2: Releasing NFS holders on /mnt/r0 ==="
 # this step exists to undo.
 if grep -q " ${R0_LOCAL_MOUNT} nfs4 " /proc/mounts; then
     log "Unmounting local $R0_LOCAL_MOUNT..."
-    sudo systemctl stop "$R0_LOCAL_AUTOMOUNT" 2>/dev/null || true
-    sudo umount "$R0_LOCAL_MOUNT" 2>/dev/null || sudo umount -l "$R0_LOCAL_MOUNT" \
+    # Stopping the automount also stops the mount unit it triggered, so the
+    # unmount goes through systemd too: a plain umount after it finds nothing
+    # mounted and fails. The lazy umount covers a mount systemd can't stop (busy).
+    sudo systemctl stop "$R0_LOCAL_AUTOMOUNT" "$R0_LOCAL_MOUNT_UNIT" 2>/dev/null \
+        || sudo umount -l "$R0_LOCAL_MOUNT" \
         || warn "Failed to unmount $R0_LOCAL_MOUNT — das-down will likely fail."
 else
     log "$R0_LOCAL_MOUNT not mounted locally."
