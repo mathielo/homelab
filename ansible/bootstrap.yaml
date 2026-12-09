@@ -129,7 +129,7 @@
         dest: /etc/apt/apt.conf.d/50unattended-upgrades
         mode: "0644"
         content: |
-          {% if ansible_distribution == 'Debian' %}
+          {% if ansible_facts['distribution'] == 'Debian' %}
           Unattended-Upgrade::Origins-Pattern {
               "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
               "origin=Debian,codename=${distro_codename},label=Debian";
@@ -145,7 +145,7 @@
           Unattended-Upgrade::Remove-Unused-Dependencies "true";
           Unattended-Upgrade::Automatic-Reboot "{{ 'true' if unattended_reboot_time is defined else 'false' }}";
           Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_reboot_time | default('03:00') }}";
-          Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+          Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
 
     - name: Enable and start unattended-upgrades service
       systemd:
