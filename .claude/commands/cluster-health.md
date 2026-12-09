@@ -205,6 +205,12 @@ k8s. Two rules before calling it:
     echo ---; ps -eo pid,stat,wchan:30,comm --no-headers | awk "\$(2) ~ /^D/"'
   ```
 
+**NAS rebooting** (the user says so, or `timeout 3 bash -c 'echo > /dev/tcp/10.10.50.4/2049'`
+fails): add `-x nfs -x nfs4` to the pass's `df`, which otherwise blocks on the hard mount
+until the NAS answers. node-02's node-exporter stalls on the same mount, so for that window
+it logs `broken pipe` and raises `PrometheusTargetDown` (pending); both clear once the NAS is
+back and are not items.
+
 **Pending kernel reboot** — the nodes install security updates unattended but never reboot
 themselves, because an unattended reboot tears Longhorn volumes off mid-write (§5); the
 reboot is deferred to `make shutdown` / `make startup`. Nothing in `kubectl` shows it and
@@ -420,6 +426,18 @@ edit is still a *proposal*, one already written down.
 
 `kubectl get applications -n argocd` with sync + health columns; flag anything
 not `Synced` + `Healthy`.
+
+**Ansible-layer drift** — k3s and the Helm releases installed by `ansible/k3s/*.yaml`
+(argocd, cert-manager, longhorn, metallb, ingress-nginx) are not Argo-managed: a merged
+Renovate bump changes git and nothing else until the playbook runs. Any line printed is a
+version in git that is not live; grep it back to its playbook and report the run as 🟡:
+
+```
+comm -23 <(grep -hoE -- '--version v?[0-9][0-9.]*' ansible/k3s/*.yaml | awk '{print $(2)}' | sort -u) \
+         <(helm list -A -o json | jq -r '.[].chart' | grep -oE 'v?[0-9][0-9.]*$' | sort -u)
+want=$(sed -nE 's/^k3s_version: "(.*)"/\1/p' ansible/group_vars/all/k3s.yml)
+kubectl get nodes -o json | jq -r --arg w "$want" '.items[]|select(.status.nodeInfo.kubeletVersion!=$w)|"\(.metadata.name)\t\(.status.nodeInfo.kubeletVersion) (git: \($w))"'
+```
 
 ## 5. Longhorn (treat as critical — history of unclean-shutdown DB corruption)
 
@@ -721,7 +739,9 @@ for h in pihole-01 pihole-02; do echo "### $h"; ssh -o ConnectTimeout=5 "$h" '
   ip -6 addr show eth0 | grep -q 1c35::53 && v6=MASTER || v6=backup
   echo "vip_v4=$v4 vip_v6=$v6"
   dig +short +time=2 +tries=1 @127.0.0.1 pi.hole >/dev/null 2>&1 && echo "FTL_answering=yes" || echo "FTL_answering=NO"
-  echo "nebula-sync=$(systemctl is-active nebula-sync 2>/dev/null)"'; echo; done
+  echo "nebula-sync=$(systemctl is-active nebula-sync 2>/dev/null)"
+  test -e /var/run/reboot-required && echo "reboot_required_since=$(stat -c %y /var/run/reboot-required | cut -c1-10)" || echo "reboot_required=none"
+  grep "not rebooting" /var/log/unattended-upgrades/unattended-upgrades.log | tail -1'; echo; done
 ```
 
 Healthy = exactly one node holds each VIP, both FTL answering, `nebula-sync` active on
@@ -737,6 +757,12 @@ pihole-01 only (inactive/not-found on pihole-02 is correct). Flag (carry to §8)
   together).
 - 🟡 **nebula-sync** not `active` on pihole-01, or its last run failed
   (`journalctl -u nebula-sync -n 20`): replica config drifts.
+- 🟡 **Auto-reboot blocked** — unlike the k3s nodes, the Pis reboot themselves after
+  updates, in the staggered `unattended_reboot_time` slots (`ansible/host_vars/pihole-0*.yml`)
+  with `Automatic-Reboot-WithUsers "false"` (`ansible/bootstrap.yaml`). A `not rebooting
+  because {…} is logged in` line dated today means a session blocks every slot; a console
+  autologin on `tty1` (`loginctl list-sessions` shows a `seat0` session as old as the boot)
+  blocks it forever. A pending reboot on its own is not an item — it clears in the next slot.
 
 ## 8. Warnings sweep & assessment
 
@@ -797,7 +823,14 @@ goes on the benign list below so the next run doesn't re-derive it.
 - **droppedneedle** `slskd file not locatable on the downloads mount` — logged every poll
   while a slskd transfer for that file is still in flight or failing; it names the file
   slskd's own log shows retrying. The real harm in that area is orphans under
-  `/media/dl/music`, which make slskd write `_<ticks>` renames, not this line.
+  `/media/dl/music`, which make slskd write `_<ticks>` renames, not this line. Benign only
+  while the `basename=` set changes: the same basenames every poll for more than a day are
+  transfers slskd will never finish, which go to Output section 3 (clear them in slskd's
+  Downloads).
+- loki `backgroundCache writeBackLoop Cache.Store fail` … `SERVER_ERROR out of memory
+  storing object` / `circuit breaker is open` — the chunks cache refusing an object during a
+  burst of large queries (this check's own sweeps, a shared-uplink bounce's replay). A cache
+  miss, not lost data; flag it only if it runs outside such bursts.
 - k8s API deprecation `Warning:` lines from longhorn-manager/controllers — upstream
   chatter. Covers `v1 Endpoints is deprecated` and the high-volume
   `metadata.finalizers: prefer a domain-qualified finalizer name` alike.

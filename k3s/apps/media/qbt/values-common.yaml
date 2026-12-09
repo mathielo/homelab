@@ -118,7 +118,7 @@ app-template:
           resources:
             requests:
               cpu: 10m
-              memory: 64Mi
+              memory: 96Mi
             limits:
               cpu: 2000m
               memory: 1Gi
