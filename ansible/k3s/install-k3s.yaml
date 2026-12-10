@@ -355,8 +355,12 @@
           shutdownGracePeriodCriticalPods: 10s
       notify: Restart k3s
 
-    # 40 GB root partitions trend high from containerd image churn (Renovate tag
-    # bumps). Trimming below the 85% default keeps headroom without hand-pruning.
+    # Renovate tag bumps leave every previous image behind, which the kubelet's
+    # default 85% disk trigger lets pile up. imageMaximumGCAge removes an image two
+    # days after its last container on the node is gone. Last use is tracked in
+    # memory, so nothing is removed until the kubelet has been up that long. A pod
+    # stuck in CreateContainerConfigError re-pulls its image every 5 min
+    # (kubernetes#132403) — the PodStuckWaiting alert catches that.
     - name: Drop image-GC KubeletConfiguration
       copy:
         dest: /var/lib/k3s/agent/etc/kubelet.conf.d/91-image-gc.conf
@@ -364,8 +368,7 @@
         content: |
           apiVersion: kubelet.config.k8s.io/v1beta1
           kind: KubeletConfiguration
-          imageGCHighThresholdPercent: 85
-          imageGCLowThresholdPercent: 80
+          imageMaximumGCAge: 48h
       notify: Restart k3s
 
 # Play 6 — Label all k3s nodes
