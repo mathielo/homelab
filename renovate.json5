@@ -154,7 +154,7 @@
         '/ansible/glances\\.yaml$/',
       ],
       matchStrings: [
-        'uv tool install glances==(?<currentValue>[\\d.]+)',
+        'uv tool install glances(?:\\[[^\\]]+\\])?==(?<currentValue>[\\d.]+)',
       ],
       depNameTemplate: 'glances',
       datasourceTemplate: 'pypi',
