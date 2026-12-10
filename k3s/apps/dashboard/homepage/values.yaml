@@ -495,7 +495,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.10:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - k3s-node-01:
                   icon: ubuntu.png
@@ -503,7 +503,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.11:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - k3s-node-02:
                   icon: ubuntu.png
@@ -511,7 +511,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.12:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - pi-hole:
                   icon: pi-hole.png
@@ -519,7 +519,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.53.53:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
 
         bookmarks.yaml: |
