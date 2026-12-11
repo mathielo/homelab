@@ -237,7 +237,11 @@ app-template:
           # restarting the tunnel IN-PROCESS via gluetun's control server
           CONTROL=http://127.0.0.1:8000
 
-          sleep 90   # grace: let the tunnel connect and acquire its first port
+          # As PID 1 the shell ignores SIGTERM unless trapped, and runs the trap only
+          # once the current command returns, so sleeps are backgrounded and waited on.
+          trap 'exit 0' TERM
+
+          sleep 90 & wait $!   # grace: let the tunnel connect and acquire its first port
           miss=0
           while true; do
             port=$(curl -fsS --max-time 10 "$CONTROL/v1/portforward" | sed -n 's/.*"port": *\([0-9]\+\).*/\1/p')
@@ -250,13 +254,13 @@ app-template:
               if [ "$miss" -ge 3 ]; then
                 echo "vpn-port-healer: no forwarded port — restarting VPN via control server"
                 curl -fsS --max-time 10 -X PUT -d '{"status":"stopped"}' "$CONTROL/v1/vpn/status"
-                sleep 5
+                sleep 5 & wait $!
                 curl -fsS --max-time 10 -X PUT -d '{"status":"running"}' "$CONTROL/v1/vpn/status"
                 miss=0
-                sleep 60   # let gluetun reconnect and re-acquire before re-checking
+                sleep 60 & wait $!   # let gluetun reconnect and re-acquire before re-checking
               fi
             fi
-            sleep 30
+            sleep 30 & wait $!
           done
 
   persistence:

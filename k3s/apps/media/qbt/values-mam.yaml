@@ -45,6 +45,9 @@ app-template:
             - -c
             - |
               set -u
+              # As PID 1 the shell ignores SIGTERM unless trapped, and runs the trap only
+              # once the current command returns, so sleeps are backgrounded and waited on.
+              trap 'exit 0' TERM
               JAR=/config/mam/cookies.txt
               URL=https://t.myanonamouse.net/json/dynamicSeedbox.php
               mkdir -p /config/mam
@@ -59,23 +62,23 @@ app-template:
                 echo "[mam] $(date -u +%FT%TZ) ${resp:-<no response>}"
                 case "$(printf %s "$resp" | tr -d ' ')" in
                   *'"Success":true'*)
-                    mv "$JAR.new" "$JAR"; seeded=0; sleep 3900 ;;   # ok — keep rotated jar, hold 1/hr limit
+                    mv "$JAR.new" "$JAR"; seeded=0; sleep 3900 & wait $! ;;   # ok — keep rotated jar, hold 1/hr limit
                   *Lastchangetoorecent*)
-                    rm -f "$JAR.new"; sleep 900 ;;                  # 429 — jar still valid, wait out the window
+                    rm -f "$JAR.new"; sleep 900 & wait $! ;;                  # 429 — jar still valid, wait out the window
                   *mismatch*)
                     rm -f "$JAR.new"
                     echo "[mam] session locked to another IP/ASN — widen the lock on MAM or move the exit into it"
-                    sleep 900 ;;                                    # credential is fine, the exit is wrong
+                    sleep 900 & wait $! ;;                                    # credential is fine, the exit is wrong
                   *'"Success":false'*)
                     rm -f "$JAR.new" "$JAR"
                     if [ "$seeded" = 1 ]; then
                       echo "[mam] MAM_ID rejected — put a fresh mam_id in values-mam.sops.yaml"
-                      sleep 3600
+                      sleep 3600 & wait $!
                     else
-                      sleep 60
+                      sleep 60 & wait $!
                     fi ;;
                   *)
-                    rm -f "$JAR.new"; sleep 30 ;;                   # no response (startup/DNS/blip) — retry soon
+                    rm -f "$JAR.new"; sleep 30 & wait $! ;;                   # no response (startup/DNS/blip) — retry soon
                 esac
               done
           securityContext:
