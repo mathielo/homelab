@@ -145,13 +145,17 @@ app-template:
         main:
           image:
             repository: ghcr.io/hotio/qbittorrent
-            tag: release-5.2.4
+            tag: release-5.3.1
           env:
             PUID: "1000"
             PGID: "1000"
             UMASK: "002"
             TZ: Europe/Stockholm
             WEBUI_PORTS: "8080/tcp"
+            # The image ships libtorrent 1.2 and 2.x builds and defaults to 2.x. The
+            # disk cache tuning in scripts/qbt/prefs.yaml (disk_cache, disk_cache_ttl,
+            # coalesce reads/writes) only exists in 1.2.
+            LIBTORRENT: v1
           # /.r0-mounted is the DAS strict-mount marker (see persistence.r0-mount-check).
           # Test passes only while the DAS is live; on disconnect the probe trips and
           # the pod is killed → restart fails the strict File hostPath check →
