@@ -27,6 +27,12 @@ loki:
       delete_request_store: filesystem
       compaction_interval: 10m
       retention_delete_delay: 2h
+    rulerConfig:
+      alertmanager_url: http://prometheus-alertmanager.monitoring.svc.cluster.local:9093
+      storage:
+        type: local
+        local:
+          directory: /rules
 
   # Disable gateway — access Loki directly at loki:3100
   gateway:
@@ -95,6 +101,10 @@ loki:
   # Rules-sidecar resources live under sidecar.resources; sidecar.rules has no
   # resources key.
   sidecar:
+    rules:
+      # The ruler reads <directory>/<tenant>/, and the tenant is `fake` while
+      # auth_enabled is false.
+      folder: /rules/fake
     resources:
       requests:
         cpu: 5m
