@@ -33,9 +33,29 @@
         state: present
       register: wifi_disabled
 
-    - name: Reboot to apply WiFi disable
+    - name: Copy PoE+ HAT fan overlay source
+      copy:
+        src: files/poe-plus-fan.dts
+        dest: /usr/local/share/poe-plus-fan.dts
+        mode: "0644"
+      when: poe_plus_hat | default(false)
+      register: fan_overlay
+
+    - name: Compile PoE+ HAT fan overlay
+      command: dtc -I dts -O dtb -o /boot/firmware/overlays/poe-plus-fan.dtbo /usr/local/share/poe-plus-fan.dts
+      when: fan_overlay.changed
+
+    - name: Enable PoE+ HAT fan overlay via boot firmware config
+      lineinfile:
+        path: /boot/firmware/config.txt
+        line: "dtoverlay=poe-plus-fan"
+        state: present
+      when: poe_plus_hat | default(false)
+      register: fan_enabled
+
+    - name: Reboot to apply boot firmware config
       reboot:
-      when: wifi_disabled.changed
+      when: wifi_disabled.changed or fan_overlay.changed or fan_enabled.changed
 
     - name: Ensure /etc/pihole directory exists
       file:

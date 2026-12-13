@@ -107,6 +107,10 @@ And on **pihole-01 only** (`nebula_sync_host: true`):
 
 - Install [nebula-sync](https://github.com/lovelaze/nebula-sync) (arm64 binary + systemd unit) to replicate Pi-hole config and list definitions from pihole-01 → pihole-02 on a cron. It authenticates with the admin web password (`pihole_password` from `pihole.sops.yaml`) — no app password needed. `systemctl restart nebula-sync` triggers a sync immediately, rather than waiting for the next cron slot.
 
+And on **pihole-02 only** (`poe_plus_hat: true`):
+
+- Compile and enable [`poe-plus-fan.dts`](pihole/files/poe-plus-fan.dts), a device tree overlay that sets the PoE+ HAT's fan curve: 20% from 50 °C, 25% from 65 °C, 50% from 70 °C, 100% from 75 °C. Changing it reboots the node.
+
 The admin panel is available at `http://10.10.53.53/admin` (VIP) after installation, or directly per node at `.51`/`.52`.
 
 ### Rebuilding a node
