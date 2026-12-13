@@ -1,7 +1,7 @@
 ---
 description: Health sweep of the k3s cluster (firing alerts, node metrics, pods, resource balance, ArgoCD, Longhorn, per-app logs, warnings) — read-only against infra; when the repo is clean it may apply resource sizing to values.yaml and its own skill-feedback edits to this file
 argument-hint: "[log window, e.g. 1h, 6h — default 1h]"
-allowed-tools: Bash(kubectl get:*), Bash(kubectl top:*), Bash(kubectl logs:*), Bash(kubectl describe:*), Bash(kubectl exec:*), Bash(ssh:*), Bash(git status:*), Bash(git diff:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(tail:*), Bash(head:*), Bash(cut:*), Bash(sort:*), Bash(uniq:*), Bash(comm:*), Bash(seq:*), Bash(wc:*), Bash(tr:*), Bash(for:*), Read, Edit
+allowed-tools: Bash(kubectl get:*), Bash(kubectl top:*), Bash(kubectl logs:*), Bash(kubectl describe:*), Bash(kubectl exec:*), Bash(ssh:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(tail:*), Bash(head:*), Bash(cut:*), Bash(sort:*), Bash(uniq:*), Bash(comm:*), Bash(seq:*), Bash(wc:*), Bash(tr:*), Bash(for:*), Read, Edit
 ---
 
 Run an on-demand health check of the homelab k3s cluster and report in the **Output**
@@ -20,7 +20,25 @@ output. Separate real problems from known-benign noise. Hunt warnings thoroughly
 decide for each whether it's fixable or accepted (§8), but the report shows a status table and
 only the findings that need action (**Output**); thoroughness is in the investigation.
 
-## 0. Firing alerts (start here)
+## Recent changes (read first)
+
+What changed in the window explains most of what the sections below find, and points at
+what to test. Read it before any check, over `W` or 7 days, whichever is longer:
+
+```
+git log --since='7 days ago' --date=format-local:'%m-%d %H:%M' --format='%h %ad %s' --stat
+git status --porcelain
+```
+
+- **Match onset to commit** — a condition that started within minutes of a version bump or
+  a playbook run is that change until shown otherwise. Quote the commit in the item.
+- **Check what a bump could have broken without failing a pod** — renamed settings,
+  changed defaults.
+- **A merged `ansible/` commit is live only after its playbook ran.** §4 detects that for
+  `ansible/k3s/`; for the others (`bootstrap.yaml`, `pihole/`, `glances.yaml`) read the one
+  setting the commit changed on a target host.
+
+## 0. Firing alerts
 
 The alert rules in `k3s/apps/monitoring/prometheus/values.yaml` (node/disk/PVC, Longhorn,
 SMART, ingress, cert expiry, Pi-hole HA) are the authoritative statement of what
@@ -47,6 +65,14 @@ runs on, not the target, so a `DeploymentNotAvailable` would read as a node.
 
 ```
 PQ 'ALERTS' | jq -r ".data.result[]|\"\(.metric.alertstate)\t\(.metric.severity)\t\(.metric.alertname)\t$L\"" | sort -u
+```
+
+Log-based rules (`k3s/apps/monitoring/loki/templates/rules.yaml`) go from Loki's ruler
+straight to Alertmanager and never appear in `ALERTS`, here or in the history below:
+
+```
+kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/prometheus/api/v1/alerts \
+  | jq -r '.data.alerts[]|"\(.state)\t\(.labels.alertname)\tsince=\(.activeAt)"'
 ```
 
 **Fired since the last run** — the instant vector shows only this second, and the
@@ -154,18 +180,20 @@ say one thing. Change one, change both:
 | `node_dns`            | —         | FAIL                              | —                                       |
 | `pause_image`         | 0         | —                                 | —                                       |
 
-- **`/mnt/r0` (k3s-node-02) is always ⚪** — never 🟡/🔴, never reported. It is a bulk
-  media array whose working state is full; the disk rules exclude it by
+- **`/mnt/r0` (k3s-node-02) usage is always ⚪** — never 🟡/🔴, never reported. Any fill
+  level from empty to full is normal for this bulk media array; the disk rules exclude it by
   `mountpoint!="/mnt/r0"` for the same reason.
 - **PSI over load** — `/proc/pressure/*` `avg60` is the honest saturation signal.
   **k3s-server's load average lies**: it spikes to 10–20 with CPU idle, zero iowait and
   flat PSI (thread-churn artifact). There, judge by PSI and `CPU busy`, and never open a
   §8 warning on `Load÷core` alone. On node-02 the load is real.
-- **`/` trends high** on every node (containerd image cache in `/var/lib/k3s/agent`). Note
-  ≥85%, but kubelet image-GC self-prunes at 85%/80% (`ansible/k3s/install-k3s.yaml`), so
-  high-but-stable is not a finding; `NodeRootDiskFillingUp` catches a real trend. A climb
-  that ends in a ~10-point drop with `image_gc_manager` "Removing image" lines in
-  `journalctl -u k3s` is that self-prune working, and the climb before it is not an item.
+- **`/` is mostly the containerd image cache** (`/var/lib/k3s/agent`). The kubelet removes
+  images unused for 48h, and prunes at 85%/80% usage before that
+  (`ansible/k3s/install-k3s.yaml`). With only live images, k3s-server sits near 69%,
+  k3s-node-01 near 58% and k3s-node-02 near 34%. The 48h clock restarts with k3s, so growth
+  in the two days after a restart is not an item. Neither is a climb that ends in a drop
+  with `image_gc_manager` "Removing image" lines in `journalctl -u k3s -u k3s-agent`.
+  `NodeRootDiskFillingUp` catches a real trend.
 
 - **`aa_signal_denied_1h` > 0** — containers are carrying the stacked AppArmor label and
   can't signal their own processes (`99-apparmor-containers.conf` in
@@ -247,8 +275,8 @@ node in place.
   cluster-wide incident:
   `kubectl get pods -A --sort-by=.metadata.creationTimestamp | tail -20`.
 
-**Silent failures** — `Running` with `0 restarts` is not proof of health. Three modes here
-present as a perfectly green pod (a wedged NFS mount is a fourth, caught in §1):
+**Silent failures** — `Running` with `0 restarts` is not proof of health. These modes
+present as a perfectly green pod (so does a wedged NFS mount, caught in §1):
 
 - ***arr s6 self-restart bind loop*** — the in-app Restart button orphans the process and
   s6 respawns a doomed instance every ~4.5 s **forever**. Pod stays `1/1 Running`,
@@ -271,6 +299,10 @@ present as a perfectly green pod (a wedged NFS mount is a fourth, caught in §1)
   and `cleanup-stale-lock` are **native sidecars** (initContainers with
   `restartPolicy: Always`): `kubectl exec -c <name>` reaches them, anything reading
   `.spec.containers[]` does not (§3).
+- **`article-check` failing** (`sabnzbd`) — the sidecar stays Ready while running nothing.
+  `ArticleCheckFailing` covers it. On `computed checksum did NOT match` the upstream script
+  changed: the user reviews it and updates `script-sha256` in
+  `k3s/apps/media/sabnzbd/values.sops.yaml`, which applies without a restart.
 - **Shared-uplink bounce** — every node losing link at the same second is the shared
   switch port dropping, not apps failing. They don't reboot, so uptime and the reboot marker
   read normal. A bounce shorter than the node-monitor grace period leaves no `NodeNotReady`
@@ -638,7 +670,7 @@ list, and returns the **count per app** that §8's Frequency column needs:
 ```
 W=$0; W=${W:-1h}
 case $W in *d) R=1d; N=${W%d};; *) R=$W; N=1;; esac
-Q='sum by (namespace, app) (count_over_time({namespace=~".+", app!="coredns"} |~ "(?i)(error|fatal|panic|warn)" != "\"error\":null" != "error=null" !~ "level=info| INF |\"(GET|POST) |HTTP/[12]|warnings.go|is deprecated|caller=metrics.go" ['"$R"']))'
+Q='sum by (namespace, app) (count_over_time({namespace=~".+", app!="coredns"} |~ "(?i)(error|fatal|panic|warn)" != "\"error\":null" != "error=null" != "error=\"none\"" !~ "level=info| INF |\"(GET|POST) |HTTP/[12]|warnings.go|is deprecated|caller=metrics.go" ['"$R"']))'
 for i in $(seq 0 $((N-1))); do
   kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/loki/api/v1/query \
     --post-data="query=$(printf %s "$Q" | jq -sRr @uri)&time=$(date -d "$i days ago" +%s)000000000" \
@@ -652,7 +684,7 @@ scan, so it is excluded at the stream selector, and a `d` window runs as sequent
 slices.
 
 The `!=`/`!~` filters mirror Pass 2's exclusions. Without them, four kinds of line inflate
-the count: structured-log lines whose *success* payload contains the word (`"error":null`),
+the count: structured-log lines whose *success* payload contains the word (`"error":null`, droppedneedle's `error="none"`),
 ingress-nginx access lines whose URL contains it, longhorn-manager's `level=info`
 relays of Warning-type k8s Events, and info-level lines carrying an `error=` field
 (syncthing's ` INF ` connection-closed lines). An app then ranks near the top with nothing wrong and
@@ -713,7 +745,7 @@ kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:31
   | jq -r '.data.result[].values[][1]' \
   | sed 's/\x1b\[[0-9;]*m//g' \
   | grep -iE '\b(error|fatal|panic|warn(ing)?)\b|level=(error|warn)|"level":"(error|warn|fatal)"|(^|[[:space:]])E[0-9]{4}[[:space:]]|\[(error|crit)\]' \
-  | grep -ivE '"error":null|error=null|level=info| INF |caller=metrics\.go|warnings\.go|is deprecated|"GET |"POST |HTTP/[12]' \
+  | grep -ivE '"error":null|error=null|error="none"|level=info| INF |caller=metrics\.go|warnings\.go|is deprecated|"GET |"POST |HTTP/[12]' \
   | sed -E 's/[0-9]{4}-[0-9-]*T?[0-9:.]*Z?//g; s/\b[EWIF][0-9]{4} [0-9:.]+ +[0-9]+\b//g; s/[0-9]{2}:[0-9]{2}:[0-9]{2}//g; s/[0-9]+/N/g' \
   | cut -c1-180 | sort | uniq -c | sort -rn | head -10
 ```
@@ -748,8 +780,7 @@ for h in pihole-01 pihole-02; do echo "### $h"; ssh -o ConnectTimeout=5 "$h" '
   echo "vip_v4=$v4 vip_v6=$v6"
   dig +short +time=2 +tries=1 @127.0.0.1 pi.hole >/dev/null 2>&1 && echo "FTL_answering=yes" || echo "FTL_answering=NO"
   echo "nebula-sync=$(systemctl is-active nebula-sync 2>/dev/null)"
-  test -e /var/run/reboot-required && echo "reboot_required_since=$(stat -c %y /var/run/reboot-required | cut -c1-10)" || echo "reboot_required=none"
-  grep "not rebooting" /var/log/unattended-upgrades/unattended-upgrades.log | tail -1'; echo; done
+  test -e /var/run/reboot-required && echo "reboot_required_since=$(stat -c %y /var/run/reboot-required | cut -c1-10)" || echo "reboot_required=none"'; echo; done
 ```
 
 Healthy = exactly one node holds each VIP, both FTL answering, `nebula-sync` active on
@@ -765,12 +796,12 @@ pihole-01 only (inactive/not-found on pihole-02 is correct). Flag (carry to §8)
   together).
 - 🟡 **nebula-sync** not `active` on pihole-01, or its last run failed
   (`journalctl -u nebula-sync -n 20`): replica config drifts.
-- 🟡 **Auto-reboot blocked** — unlike the k3s nodes, the Pis reboot themselves after
-  updates, in the staggered `unattended_reboot_time` slots (`ansible/host_vars/pihole-0*.yml`)
-  with `Automatic-Reboot-WithUsers "false"` (`ansible/bootstrap.yaml`). A `not rebooting
-  because {…} is logged in` line dated today means a session blocks every slot; a console
-  autologin on `tty1` (`loginctl list-sessions` shows a `seat0` session as old as the boot)
-  blocks it forever. A pending reboot on its own is not an item — it clears in the next slot.
+- 🟡 **Auto-reboot not happening** — unlike the k3s nodes, the Pis reboot themselves after
+  updates, in the staggered `unattended_reboot_time` slots
+  (`ansible/host_vars/pihole-0*.yml`), logged-in sessions included. A
+  `reboot_required_since` older than two days means the slot passed without a reboot: read
+  `/var/log/unattended-upgrades/unattended-upgrades.log` and
+  `apt-config dump | grep Automatic-Reboot` there. A newer one clears in the next slot.
 
 ## 8. Warnings sweep & assessment
 
@@ -838,7 +869,8 @@ goes on the benign list below so the next run doesn't re-derive it.
 - loki `backgroundCache writeBackLoop Cache.Store fail` … `SERVER_ERROR out of memory
   storing object` / `circuit breaker is open` — the chunks cache refusing an object during a
   burst of large queries (this check's own sweeps, a shared-uplink bounce's replay). A cache
-  miss, not lost data; flag it only if it runs outside such bursts.
+  miss, not lost data; flag it only if it runs outside such bursts. `unable to get stream
+  rates from ingester` … `DeadlineExceeded` comes from the same bursts.
 - k8s API deprecation `Warning:` lines from longhorn-manager/controllers — upstream
   chatter. Covers `v1 Endpoints is deprecated` and the high-volume
   `metadata.finalizers: prefer a domain-qualified finalizer name` alike.
@@ -901,11 +933,20 @@ goes on the benign list below so the next run doesn't re-derive it.
   users'* searches. It arrives in server-side bursts (thousands in one hour, single digits
   on quiet days) and has no setting. Escalate only if DroppedNeedle's own searches or
   downloads fail in the same hours.
+- **pulsarr** `Skipped items due to missing required IDs` and `Friend baseline response
+  missing ETag header`, once each per 2 h full reconciliation — Plex returning watchlist
+  items without IDs and responses without an ETag; upstream, no setting.
+- searcharr `Error occurred: Bad Gateway`, a few a day — Telegram's bot API; the next poll
+  succeeds.
+- searxng, once per start: `"/etc/searxng" directory is not owned by`, `missing config file:
+  /etc/searxng/limiter.toml`, the 32-thread notice (`GRANIAN_BLOCKING_THREADS` is
+  deliberate) and `X-Forwarded-For nor X-Real-IP header is set`.
 - argocd-application-controller `DiffFromCache: cannot get managed resources for app <x>:
   cache: key is missing` — once an hour per `ServerSideApply=true` app, as its app-state
   cache entry expires.
 - longhorn-manager `Sync backup status canceled` … `context canceled` — one per volume
-  backup as its monitor stops on completion; tracks the backup schedule.
+  backup as its monitor stops on completion; tracks the backup schedule. So do `Failed to
+  sync Longhorn snapshot`/`backup` lines ending in `the object has been modified`.
 - prowlarr `Invalid Release` … `No categories provided` — the indexer publishes releases
   without a category and Prowlarr drops them; indexer-side.
 - **Startup churn in the minute after a restart** — a node reboot *or* a control-plane
@@ -915,7 +956,8 @@ goes on the benign list below so the next run doesn't re-derive it.
   connect: connection refused`, promtail readiness-probe timeouts and `final error sending
   batch` … `entry too far behind` (it re-sends days-old entries Loki already holds), qui
   `instance is in backoff period`, and single-instance Loki's `Failed to resolve
-  loki-memberlist`, `failed to fast-join the memberlist cluster` and `empty ring` while it
+  loki-memberlist`, `Failed to watch` … `apiserver not ready` from every controller when k3s
+  itself restarts, `failed to fast-join the memberlist cluster` and `empty ring` while it
   finds no peers — each a controller reconciling ahead of its dependency, all
   self-clearing. **Accepted only when confined to the restart window**: establish that with
   §6's currency check, and confirm the end state with `kubectl get clusterissuer` +
@@ -938,7 +980,7 @@ sustained transfer, zero reallocated and pending sectors. Once the airflow fix l
 re-measure a warm week against this baseline and retire the row.
 
 Adding a row here needs both the re-open trigger and the baseline, or it is not an
-acceptance but a blind spot. Permanent by-design exemptions (`/mnt/r0` full, k3s-server's
+acceptance but a blind spot. Permanent by-design exemptions (`/mnt/r0` usage, k3s-server's
 phantom load) belong inline as ⚪ in their own section — this table is only for conditions
 meant to end.
 
