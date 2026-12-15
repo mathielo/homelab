@@ -46,6 +46,10 @@ Batch the lookups in parallel across PRs.
   wait on an upstream fix or hold a version back. A bump that resolves one makes removing
   it an action.
 - **Migrations** — a one-way database migration needs a way back and the disk space for it.
+  List them from the migrations directory's history, since the compare API stops at 300
+  files: `gh api "repos/<owner/repo>/commits?path=<migrations dir>&sha=<new tag>&since=<old release date>"`.
+  A Longhorn volume in the `default` recurring-job group already has a nightly backup to
+  roll back to (`kubectl get volumes.longhorn.io -n longhorn-system <pv> -o jsonpath='{.status.lastBackupAt}'`).
 - **Early regressions** — issues opened since the release, with
   `gh issue list -R <owner/repo> --state all --search "created:>=<release date>"`.
   Only reports that match how it runs here count: a Windows installer bug does not block
