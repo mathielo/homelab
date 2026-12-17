@@ -251,7 +251,7 @@ app-template:
               echo "$pin" | sha256sum -c --status - 2>/dev/null \
                 || curl -fsSL --max-time 60 -o /tmp/remote-check.download "$(cat /secret/script-url)"
               if echo "$pin" | sha256sum -c - \
-                && sed -E "s|^([A-Z_]+_API_KEY)=\"YOUR_API_KEY\"\$|\1=\"$(cat /secret/api-key)\"|" \
+                && sed -E "s|^([A-Z_]+_API_KEY)=\"(YOUR_API_KEY)?\"\$|\1=\"$(cat /secret/api-key)\"|" \
                   /tmp/remote-check.download > /tmp/remote-check.sh; then
                 bash /tmp/remote-check.sh &
                 wait $!
