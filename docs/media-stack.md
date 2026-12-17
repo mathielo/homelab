@@ -96,7 +96,6 @@ All services share the `media-data` PVC (NFS-backed from UNAS-4, mounted at `/me
 │   ├── shows/                   ← qBittorrent "nas/shows" category → Sonarr imports from here
 │   ├── books/                   ← qBittorrent "nas/books" category → Shelfarr imports from here
 │   ├── music/                   ← slskd completed downloads → DroppedNeedle imports from here
-│   ├── parked/                  ← qBittorrent "nas/parked" category
 │   ├── seeding/                 ← qBittorrent "nas/seeding" category
 │   └── usenet/                  ← SABnzbd download root
 └── lib/                         ← ARR apps hardlink here; media servers read here
@@ -254,7 +253,7 @@ Set up authentication, then:
 1. **Settings → Media Management** — root folder: `/media/lib/movies`, enable Rename Movies
 2. **Settings → Download Clients** — add both clients:
    - SABnzbd: host `sabnzbd.media.svc.cluster.local`, port `8080`, category `movies`
-   - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `movies`
+   - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `nas/movies`
 3. **Settings → Profiles** — configure quality profiles
 4. **Settings → Profiles → Delay Profiles** — default profile: Usenet delay `360`, both bypass options off
 
@@ -267,7 +266,7 @@ Set up authentication, then:
 1. **Settings → Media Management** — root folder: `/media/lib/shows`, enable Rename Episodes
 2. **Settings → Download Clients** — add both clients:
    - SABnzbd: host `sabnzbd.media.svc.cluster.local`, port `8080`, category `shows`
-   - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `shows`
+   - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `nas/shows`
 3. **Settings → Profiles** — configure quality profiles
 4. **Settings → Profiles → Delay Profiles** — default profile: Usenet delay `360`, both bypass options off
 

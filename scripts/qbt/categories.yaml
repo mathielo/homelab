@@ -6,10 +6,8 @@
 
 qbt-br:
   nas: { save_path: /media/dl }
-  nas/books: { save_path: /media/dl/books }
   nas/movies: { save_path: /media/dl/movies } # *Arr download client target
   nas/shows: { save_path: /media/dl/shows } # *Arr download client target
-  nas/parked: { save_path: /media/dl/parked }
   nas/seeding: { save_path: /media/dl/seeding }
   r0: { save_path: /r0 }
   r0/autobrr: { save_path: /r0/autobrr }
@@ -18,14 +16,13 @@ qbt-br:
 
 qbt-se:
   nas: { save_path: /media/dl }
-  nas/books: { save_path: /media/dl/books }
   nas/movies: { save_path: /media/dl/movies } # *Arr download client target
   nas/shows: { save_path: /media/dl/shows } # *Arr download client target
-  nas/parked: { save_path: /media/dl/parked }
   nas/seeding: { save_path: /media/dl/seeding }
   r0: { save_path: /r0 }
   r0/autobrr: { save_path: /r0/autobrr }
   r0/manual: { save_path: /r0/manual }
+  r0/music: { save_path: /r0/music }
   r0/upper: { save_path: /r0/upper } # Own uploads (Upload-Assistant)
 
 qbt-mam:
