@@ -17,7 +17,7 @@ All physical devices in the homelab.
 ### Workload pinning
 
 - **k3s-server** — no pinned workloads.
-- **k3s-node-01** — SABnzbd and slskd (incomplete downloads on local SATA), RomM and Syncthing. Also drives the DeskPi 7.84" rack touchscreen off DP-2 as an OS-level kiosk (`ansible/kiosk.yaml`, sandboxed systemd service — does not affect scheduled workloads).
+- **k3s-node-01** — SABnzbd and slskd (incomplete downloads on local SATA), RomM, Syncthing and Immich. Also drives the DeskPi 7.84" rack touchscreen off DP-2 as an OS-level kiosk (`ansible/kiosk.yaml`, sandboxed systemd service — does not affect scheduled workloads).
 - **k3s-node-02** — qBittorrent clients (incomplete downloads on local NVMe), Plex and ytdl-sub (Intel UHD Graphics 770 via `gpu.intel.com/i915`), qui and autobrr (`/mnt/r0`).
 - Everything else is free to schedule anywhere.
 

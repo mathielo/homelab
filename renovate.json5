@@ -419,6 +419,46 @@
       versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[0-9a-f]+$',
     },
     {
+      description: 'Immich (server, machine learning, its Postgres and Valkey)',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-server',
+        'ghcr.io/immich-app/immich-machine-learning',
+        'ghcr.io/immich-app/postgres',
+        'valkey/valkey',
+      ],
+      groupName: 'immich',
+    },
+    {
+      // vX.Y.Z and vX.Y.Z-rc.N only. The machine-learning repo also tags
+      // hardware variants (-openvino, -cuda, -rocm …) that would otherwise
+      // sort as prereleases.
+      description: 'Immich release and release-candidate tags',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-server',
+        'ghcr.io/immich-app/immich-machine-learning',
+      ],
+      versioning: 'regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-rc\\.(?<prerelease>\\d+))?$',
+    },
+    {
+      // Tags are <pg major>-vectorchord<x.y.z>-pgvector<x.y.z>: the Postgres major
+      // maps to major, VectorChord to minor.patch.build. A Postgres major bump
+      // goes through the image's -upgrade variant, which this regex excludes.
+      description: 'Immich Postgres: Postgres major + VectorChord version',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/postgres',
+      ],
+      versioning: 'regex:^(?<major>\\d+)-vectorchord(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-pgvector\\d+\\.\\d+\\.\\d+$',
+    },
+    {
       matchUpdateTypes: [
         'major',
       ],

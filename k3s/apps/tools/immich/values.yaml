@@ -1,0 +1,261 @@
+# Two pods. `immich` is the server with Postgres and Valkey as native sidecars
+# (initContainers with restartPolicy: Always), so both are up before the server
+# boots. Machine learning is its own controller: it is stateless apart from a
+# model cache and is the piece most likely to move to a GPU node later.
+app-template:
+  defaultPodOptions:
+    # k3s-node-01's load is the nightly SABnzbd window; it is otherwise idle.
+    nodeSelector:
+      kubernetes.io/hostname: k3s-node-01
+
+    # Every image supports running as an arbitrary uid (upstream's
+    # docker-compose.rootless.yml). The Photos NFS export squashes all writes to
+    # 977:988 whatever uid the client runs as, so the uid only matters for the
+    # Longhorn volumes, which fsGroup makes writable.
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+
+  controllers:
+    immich:
+      # RWO Longhorn PVCs require the old pod to fully release before the new
+      # one mounts them.
+      strategy: Recreate
+
+      initContainers:
+        postgres:
+          restartPolicy: Always
+          # Immich's own build: Postgres with the VectorChord and pgvector
+          # extensions its smart search and face recognition need. A major bump
+          # goes through the image's `-upgrade` tag variant, which pg_upgrades
+          # the cluster in place on start.
+          image:
+            repository: ghcr.io/immich-app/postgres
+            tag: "19-vectorchord1.5.0-pgvector0.8.7"
+          env:
+            POSTGRES_USER: immich
+            POSTGRES_DB: immich
+            POSTGRES_PASSWORD:
+              valueFrom:
+                secretKeyRef:
+                  name: immich
+                  key: DB_PASSWORD
+            TZ: Europe/Stockholm
+          resources:
+            requests:
+              cpu: 25m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              # The image's postgresql.ssd.conf sets shared_buffers = 512MB.
+              memory: 1536Mi
+
+        valkey:
+          restartPolicy: Always
+          image:
+            repository: valkey/valkey
+            tag: "9.2.2"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+
+        # Blocks the server until Postgres accepts TCP connections. The
+        # entrypoint runs its initdb server on a socket only, so an open 5432
+        # means initialisation is finished.
+        wait-for-db:
+          dependsOn: postgres
+          image:
+            repository: busybox
+            tag: "1.38.0"
+          command:
+            - sh
+            - -c
+            - until nc -z 127.0.0.1 5432; do echo "waiting for postgres"; sleep 2; done
+
+      containers:
+        server:
+          image:
+            repository: ghcr.io/immich-app/immich-server
+            tag: "v4.0.0-rc.3"
+          env:
+            DB_HOSTNAME: 127.0.0.1
+            DB_USERNAME: immich
+            DB_DATABASE_NAME: immich
+            DB_PASSWORD:
+              valueFrom:
+                secretKeyRef:
+                  name: immich
+                  key: DB_PASSWORD
+            REDIS_HOSTNAME: 127.0.0.1
+            IMMICH_CONFIG_MACHINE_LEARNING_URLS: http://immich-machine-learning:3003
+            # ingress-nginx pods; without it every session and audit entry
+            # records the ingress pod's IP instead of the client's.
+            IMMICH_TRUSTED_PROXIES: 10.42.0.0/16
+            TZ: Europe/Stockholm
+          probes:
+            # First start runs the schema migrations before the API listens.
+            startup:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/server/ping
+                  port: 2283
+                periodSeconds: 10
+                failureThreshold: 30
+            liveness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/server/ping
+                  port: 2283
+                periodSeconds: 30
+                failureThreshold: 3
+            readiness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/server/ping
+                  port: 2283
+                periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              # Thumbnailing and ffmpeg transcoding run in this container.
+              cpu: 2000m
+              memory: 4Gi
+
+    machine-learning:
+      strategy: Recreate
+      containers:
+        machine-learning:
+          image:
+            repository: ghcr.io/immich-app/immich-machine-learning
+            tag: "v4.0.0-rc.3"
+          env:
+            TZ: Europe/Stockholm
+          probes:
+            liveness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /ping
+                  port: 3003
+                periodSeconds: 30
+                failureThreshold: 3
+            readiness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /ping
+                  port: 3003
+                periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              # Smart-search and face models are loaded together during a scan;
+              # each unloads after MACHINE_LEARNING_MODEL_TTL (300 s) idle.
+              memory: 4Gi
+
+  secrets:
+    immich:
+      enabled: true
+      # stringData (DB_PASSWORD) supplied by values.sops.yaml
+      stringData: {}
+
+  service:
+    immich:
+      controller: immich
+      ports:
+        http:
+          port: 2283
+    machine-learning:
+      controller: machine-learning
+      ports:
+        http:
+          port: 3003
+
+  ingress:
+    immich:
+      className: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+        # Uploads are whole video files; the 1m default body size rejects
+        # them, and request buffering would spool each one to the ingress
+        # pod's disk before Immich sees a byte.
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
+        nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+        nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+        nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+      hosts:
+        - host: photos.m6o.dev
+          paths:
+            - path: /
+              service:
+                identifier: immich
+                port: http
+      tls:
+        - hosts:
+            - photos.m6o.dev
+          secretName: immich-tls
+
+  persistence:
+    # Originals, thumbnails, encoded video and Immich's nightly database dumps
+    # (backups/), all under one root.
+    data:
+      existingClaim: photos-data
+      advancedMounts:
+        immich:
+          server:
+            - path: /data
+
+    # The image keeps the cluster at /var/lib/postgresql/<major>/docker, so the
+    # volume root (and its lost+found) stays outside PGDATA.
+    db:
+      existingClaim: immich-db-lh
+      advancedMounts:
+        immich:
+          postgres:
+            - path: /var/lib/postgresql
+
+    # Postgres parallel workers use POSIX shared memory; the container
+    # default /dev/shm is 64 MiB.
+    shm:
+      type: emptyDir
+      medium: Memory
+      sizeLimit: 128Mi
+      advancedMounts:
+        immich:
+          postgres:
+            - path: /dev/shm
+
+    # Job queue state only. Jobs lost on a restart are re-queued from the
+    # admin Jobs page's "Missing" button.
+    valkey:
+      type: emptyDir
+      advancedMounts:
+        immich:
+          valkey:
+            - path: /data
+
+    model-cache:
+      existingClaim: immich-ml-cache-lh
+      advancedMounts:
+        machine-learning:
+          machine-learning:
+            - path: /cache

@@ -147,3 +147,10 @@ data:
       "url": "http://searxng.tools.svc.cluster.local:8080",
       "parent_name": "tools"
     }
+  immich.json: |
+    {
+      "type": "http",
+      "name": "Immich",
+      "url": "http://immich.tools.svc.cluster.local:2283/api/server/ping",
+      "parent_name": "tools"
+    }

@@ -483,6 +483,11 @@ app-template:
                   description: Metasearch · dashboard search bar
                   icon: searxng.png
                   siteMonitor: http://searxng.tools.svc.cluster.local:8080
+              - Immich:
+                  href: https://photos.m6o.dev
+                  description: Photo & video library
+                  icon: immich.png
+                  siteMonitor: http://immich.tools.svc.cluster.local:2283/api/server/ping
 
           # Root-filesystem headroom only. Everything else glances can report
           # (CPU, memory, load, sensors) is in the Grafana homelab-overview
