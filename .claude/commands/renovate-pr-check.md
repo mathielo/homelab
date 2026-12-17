@@ -119,3 +119,11 @@ put the next PR in conflict; leave that one for Renovate to rebase and say so.
 For the `k3s/` ones, watch until the new version is running, then confirm from its logs
 that it started cleanly. Not every app has probes, so `Ready` alone proves nothing. Hand
 over the commands for any playbook or image build; the user runs those.
+
+A restart also surfaces faults that were already there: credentials changed while the old
+pod stayed connected, a pinned hash on a file it had cached. Before blaming the bump for a
+startup error, look up the previous pod's own startup in Loki (selector on its `pod` label)
+and report the two cases apart.
+
+Argo picks up a merge on its next poll, so match the running pod's image to the new tag
+rather than trusting a rollout that may not have started yet.
