@@ -1,6 +1,7 @@
 ---
-description: Overview of the open Renovate PRs — which are safe to merge as-is, which need prep work and how much — then offers to merge the safe ones
-allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh pr checks:*), Bash(gh issue view:*), Bash(gh issue list:*), Bash(gh release list:*), Bash(gh release view:*), Bash(kubectl get:*), Bash(kubectl logs:*), Bash(git status:*), Bash(git log:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(head:*), Bash(tail:*), Bash(cut:*), Bash(sort:*), Read
+description: Overview of the open Renovate PRs — which are safe to merge as-is, which need prep work and how much — then offers to merge the safe ones (`--merge` merges them without asking)
+argument-hint: "[--merge] [focus]"
+allowed-tools: Bash(gh pr list:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh pr checks:*), Bash(gh issue view:*), Bash(gh issue list:*), Bash(gh release list:*), Bash(gh release view:*), Bash(docker buildx imagetools inspect:*), Bash(kubectl get:*), Bash(kubectl logs:*), Bash(git status:*), Bash(git log:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(head:*), Bash(tail:*), Bash(cut:*), Bash(sort:*), Read
 ---
 
 Triage every open Renovate PR and report in the **Output** format. This is an overview:
@@ -9,6 +10,11 @@ the PRs that need work one by one afterwards.
 
 Read-only until the user approves the merges: no merging, no commits, no edits to a PR
 branch, no changes to the cluster.
+
+`--merge` in the arguments approves in advance every PR whose verdict is a bare **Safe to
+merge**: go straight to **After approval** for those once the report is out. A verdict
+that names a follow-up step (a playbook, an image build) needs the user anyway, so it
+stays in the closing offer; merging it alone would leave git ahead of the live version.
 
 ## 1. Collect
 
@@ -38,7 +44,11 @@ Batch the lookups in parallel across PRs.
 - **Diff** — `gh pr diff <n>`. A group PR carries several upgrades; assess each one.
 - **Release notes for every version in the range**, not only the target. The PR body has
   them but truncates long ones; `gh release view <tag> -R <owner/repo>` has the full text.
-  For a Helm chart, cover the chart and the app version it ships.
+  For a Helm chart, cover the chart and the app version it ships. A digest-only bump
+  (`main@sha256:…`) has no release: read each digest's
+  `org.opencontainers.image.revision` label with `docker buildx imagetools inspect
+  <image>@sha256:<d> --format '{{json .Image}}'`, then compare those two commits upstream
+  and read its changelog.
 - **Our usage** — hold each breaking change, removed or renamed setting and changed
   default against the component's `values.yaml`, templates, docs, and whatever else in the
   repo consumes it. A breaking change we don't touch is not prep work.
@@ -109,7 +119,8 @@ The list under the header line appears only when Y is above zero. With no open P
 header and that list are the whole report.
 
 End by offering to merge the safe PRs, naming each one by number and component. PRs that
-need prep work are never part of the offer.
+need prep work are never part of the offer. Under `--merge`, the offer covers only what
+is left: the safe PRs with a follow-up step.
 
 ## After approval
 
