@@ -82,7 +82,7 @@ app-template:
         server:
           image:
             repository: ghcr.io/immich-app/immich-server
-            tag: "v4.0.0-rc.3"
+            tag: "v4.0.0"
           env:
             DB_HOSTNAME: 127.0.0.1
             DB_USERNAME: immich
@@ -141,7 +141,7 @@ app-template:
         machine-learning:
           image:
             repository: ghcr.io/immich-app/immich-machine-learning
-            tag: "v4.0.0-rc.3"
+            tag: "v4.0.0"
           env:
             TZ: Europe/Stockholm
           probes:
