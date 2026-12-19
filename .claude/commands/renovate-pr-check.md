@@ -52,6 +52,10 @@ Batch the lookups in parallel across PRs.
 - **Our usage** — hold each breaking change, removed or renamed setting and changed
   default against the component's `values.yaml`, templates, docs, and whatever else in the
   repo consumes it. A breaking change we don't touch is not prep work.
+- **Upstream deployment files** — release notes skip changes to the reference
+  deployment (a new volume, env var or port in `docker-compose*.yml`, chart defaults).
+  List the files in the range's compare and read any such diff against our manifests.
+  A new mount the code does not read yet is not prep work.
 - **Local pins and workarounds** — grep the component's files and docs for comments that
   wait on an upstream fix or hold a version back. A bump that resolves one makes removing
   it an action.
