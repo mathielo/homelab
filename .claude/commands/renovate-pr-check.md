@@ -68,6 +68,8 @@ Batch the lookups in parallel across PRs.
   `gh issue list -R <owner/repo> --state all --search "created:>=<release date>"`.
   Only reports that match how it runs here count: a Windows installer bug does not block
   a container image.
+  When a startup crash might match, run the new image locally with the pod's uid, env and
+  memory limit, on throwaway `--tmpfs` volumes, and remove the container afterwards.
 - **Mergeability** — `CONFLICTING` or a failing check is prep work.
 
 What a merge does depends on the path:
