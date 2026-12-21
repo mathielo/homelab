@@ -1,6 +1,6 @@
 apiVersion: v2
-name: audiobookshelf
-description: Audiobook and ebook library server
+name: bookorbit
+description: Ebook, audiobook and comic library with built-in requests (drives Prowlarr, qBittorrent and SABnzbd)
 version: 1.0.0
 dependencies:
   - name: app-template

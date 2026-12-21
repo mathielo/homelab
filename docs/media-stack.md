@@ -18,7 +18,7 @@ Music flow:
   DroppedNeedle (requests, discovery, import) → slskd (primary) / SABnzbd via Prowlarr (Usenet) → Plex (Plexamp)
 
 Book flow:
-  Shelfarr (requests, search, import) → Prowlarr → qbt-mam / SABnzbd → Audiobookshelf
+  BookOrbit (requests, search, import, library) → Prowlarr → qbt-mam / SABnzbd
 
 Download flow:
   SABnzbd      → Gluetun VPN → Usenet provider  → NFS media library
@@ -44,10 +44,9 @@ DNS/indexer flow:
 | Radarr         | `https://radarr.m6o.dev`    | 7878  | Movie automation                           |
 | Sonarr         | `https://sonarr.m6o.dev`    | 8989  | Shows automation                           |
 | DroppedNeedle  | `https://dn.m6o.dev`        | 8688  | Music requests, discovery and import       |
-| Shelfarr       | `https://shelfarr.m6o.dev`  | 80    | Book requests, search and import           |
 | Bazarr         | `https://bazarr.m6o.dev`    | 6767  | Subtitle automation                        |
 | Plex           | `https://plex.m6o.dev`      | 32400 | Media server / playback                    |
-| Audiobookshelf | `https://books.m6o.dev`     | 13378 | Audiobook and ebook library / playback     |
+| BookOrbit      | `https://books.m6o.dev`     | 3000  | Book library, reader and requests          |
 | Autobrr        | `https://autobrr.m6o.dev`   | 7474  | Filtered release automation                |
 | Pulsarr        | `https://pulsarr.m6o.dev`   | 3003  | Automated media requests (Sonarr/Radarr)   |
 | Prismarr       | `https://prismarr.m6o.dev`  | 7070  | Media request portal                       |
@@ -94,7 +93,8 @@ All services share the `media-data` PVC (NFS-backed from UNAS-4, mounted at `/me
 ├── dl/                          ← download clients write here
 │   ├── movies/                  ← qBittorrent "nas/movies" category → Radarr imports from here
 │   ├── shows/                   ← qBittorrent "nas/shows" category → Sonarr imports from here
-│   ├── books/                   ← qBittorrent "nas/books" category → Shelfarr imports from here
+│   ├── books/                   ← qBittorrent "nas/books" category → BookOrbit imports from here
+│   ├── book-dock/               ← BookOrbit Library Dock, imports pass through on their way to lib/books
 │   ├── music/                   ← slskd completed downloads → DroppedNeedle imports from here
 │   ├── seeding/                 ← qBittorrent "nas/seeding" category
 │   └── usenet/                  ← SABnzbd download root
@@ -102,7 +102,7 @@ All services share the `media-data` PVC (NFS-backed from UNAS-4, mounted at `/me
     ├── movies/                  ← Radarr root folder, Plex movies library
     ├── shows/                   ← Sonarr root folder, Plex shows library
     ├── music/                   ← DroppedNeedle library, Plex music library, slskd share (read-only)
-    ├── books/                   ← Shelfarr library (<Author>/<Title>/), Audiobookshelf library
+    ├── books/                   ← BookOrbit library
     └── cartoons/ concerts/ musicvids/ yt/
 ```
 
@@ -114,7 +114,7 @@ qBittorrent categories define the per-category save path. ARR download clients m
 | -------------------- | ------------------ | ----------- | ------------------------------- |
 | `nas/movies`         | `/media/dl/movies` | Radarr      | `nas/movies`                    |
 | `nas/shows`          | `/media/dl/shows`  | Sonarr      | `nas/shows`                     |
-| `nas/books`          | `/media/dl/books`  | Shelfarr    | `nas/books`                     |
+| `nas/books`          | `/media/dl/books`  | BookOrbit   | `nas/books`                     |
 
 Categories and per-instance preferences are managed declaratively via scripts in [scripts/qbt/](../scripts/qbt/): `apply-categories.sh <instance>` pushes that instance's block of [`categories.yaml`](../scripts/qbt/categories.yaml) (category → save path; each instance has its own set) and `apply-prefs.sh <instance>` pushes [`prefs.yaml`](../scripts/qbt/prefs.yaml), both through the WebUI API.
 
@@ -416,37 +416,23 @@ Browse `https://dn.m6o.dev` — the first account created is the admin. Then:
 
 Plexamp plays the library through Plex; DroppedNeedle's Plex login lets Plex users sign in and request.
 
-### Step 13: Audiobookshelf
+### Step 13: BookOrbit
 
-Browse `https://books.m6o.dev` — the first account created is the root admin. Then:
+Browse `https://books.m6o.dev` and create the admin account with `SETUP_BOOTSTRAP_TOKEN` as the setup token. Then:
 
-1. **Settings → Libraries → Add** — media type **Books**, folder `/media/lib/books`. One library holds both formats: an ebook and an audiobook in the same `<Author>/<Title>/` folder are one item, with reading and listening progress tracked separately.
+1. **Create a library** — folder `/media/lib/books`, with a scan schedule. Leave **Read-only library** off, since it blocks uploads and imports.
 
-2. **Settings → API Keys** — create a key for Shelfarr. The library ID is the last segment of the library's URL.
+2. **Settings → Requests → Sources** — **Connect Prowlarr** with `http://prowlarr.media.svc.cluster.local:9696` + API key and **Allow private addresses** on. It syncs every Prowlarr indexer, so switch off the ones that don't carry books.
 
-Library files are hardlinks to torrents that are still seeding, so an in-place write breaks the torrent's piece hashes. Leave **Store metadata with item** off (metadata and covers then live under `/metadata` on the Longhorn volume) and don't run the **Embed Metadata** tool.
+3. **Settings → Requests → Download clients** — both with **Allow private addresses** and **Use hardlinks** on:
 
-### Step 14: Shelfarr
+   | Client      | Value                                                                              | Path mapping (same on both sides) |
+   | ----------- | ---------------------------------------------------------------------------------- | --------------------------------- |
+   | qBittorrent | `http://qbt-mam.media.svc.cluster.local:8080` + WebUI login, category `nas/books`  | `/media/dl/books`                 |
+   | SABnzbd     | `http://sabnzbd.media.svc.cluster.local:8080` + API key (Step 1), category `books` | `/media/dl/usenet/books`          |
 
-Browse `https://shelfarr.m6o.dev` — the first account created is the admin. Then, under **Admin → Settings**:
+   **Test hardlink** on each mapping confirms that imports don't copy.
 
-| Setting             | Value                                                                            |
-| ------------------- | -------------------------------------------------------------------------------- |
-| Indexer             | Prowlarr, `https://prowlarr.m6o.dev` + API key, tags `books`                     |
-| Import mode         | `hardlink`                                                                       |
-| Audiobook output    | `/media/lib/books`, path template `{author}/{title}`                             |
-| Ebook output        | `/media/lib/books`, path template `{author}/{title}`                             |
-| Download paths      | local `/media/dl`, remote empty                                                  |
-| Audiobookshelf      | `http://audiobookshelf.media.svc.cluster.local:13378` + API key (Step 13)        |
-| ABS library IDs     | The Books library's ID for both the audiobook and the ebook library              |
+4. **Settings → Requests → Automation** — set the library as the default destination for ebooks and audiobooks.
 
-Download clients have their own page, **Admin → Download Clients** (linked from the admin dashboard, not from Settings):
-
-| Client      | Value                                                                              | Download path            |
-| ----------- | ---------------------------------------------------------------------------------- | ------------------------ |
-| qBittorrent | `http://qbt-mam.media.svc.cluster.local:8080` + WebUI login, category `nas/books`  | `/media/dl/books`        |
-| SABnzbd     | `http://sabnzbd.media.svc.cluster.local:8080` + API key (Step 1), category `books` | `/media/dl/usenet/books` |
-
-Shelfarr only imports from paths under its local download path or a client's download path, and treats each client's path as a shared root it never deletes — without them, finished downloads are refused and SABnzbd job cleanup has no floor.
-
-Every book torrent goes to `qbt-mam` because MAM's session is ASN-locked to that instance's VPN exit (see [MyAnonaMouse dynamic seedbox](#myanonamouse-dynamic-seedbox-qbt-mam)). Both output paths share one template so an ebook and its audiobook land in the same folder, which is what makes them a single Audiobookshelf item.
+Every book torrent goes to `qbt-mam` because MAM's session is ASN-locked to that instance's VPN exit (see [MyAnonaMouse dynamic seedbox](#myanonamouse-dynamic-seedbox-qbt-mam)).

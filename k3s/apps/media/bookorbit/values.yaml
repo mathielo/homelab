@@ -1,0 +1,172 @@
+# Single pod: Postgres is a native sidecar (initContainer with
+# restartPolicy: Always), so it is up before BookOrbit runs its migrations.
+#
+# Finished downloads are hardlinked from /media/dl into the Library Dock, then
+# renamed into /media/lib/books. Both only work inside one mount, so the whole
+# share is mounted at /media and the dock lives on it. Across mounts BookOrbit
+# copies instead, which can fail with EPERM on NFS (bookorbit/bookorbit#719);
+# upstream supports network storage only for read-only libraries. qbt-mam and
+# SABnzbd mount the same share at /media too, so the paths they report match.
+#
+# Everything else (libraries, indexers, download clients) lives in BookOrbit's
+# database, set through the web UI.
+app-template:
+  defaultPodOptions:
+    # Same uid/gid as the download clients. Both images support running as an
+    # arbitrary non-root user.
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+
+  controllers:
+    bookorbit:
+      # RWO data PVC requires the old pod to fully release before the new one
+      # mounts it.
+      strategy: Recreate
+
+      initContainers:
+        postgres:
+          restartPolicy: Always
+          image:
+            repository: pgvector/pgvector
+            tag: "1.0.0-pg18-trixie"
+          env:
+            POSTGRES_USER: bookorbit
+            POSTGRES_DB: bookorbit
+            POSTGRES_PASSWORD:
+              valueFrom:
+                secretKeyRef:
+                  name: bookorbit
+                  key: POSTGRES_PASSWORD
+            TZ: Europe/Stockholm
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+
+        # Blocks BookOrbit until Postgres accepts TCP connections. The
+        # entrypoint runs its initdb server on a socket only, so an open 5432
+        # means initialisation is finished.
+        wait-for-db:
+          dependsOn: postgres
+          image:
+            repository: busybox
+            tag: "1.38.0"
+          command:
+            - sh
+            - -c
+            - until nc -z 127.0.0.1 5432; do echo "waiting for postgres"; sleep 2; done
+
+      containers:
+        bookorbit:
+          image:
+            repository: ghcr.io/bookorbit/bookorbit
+            tag: 3.13.0
+          env:
+            TZ: Europe/Stockholm
+            APP_URL: https://books.m6o.dev
+            POSTGRES_HOST: 127.0.0.1
+            POSTGRES_USER: bookorbit
+            POSTGRES_DB: bookorbit
+            BOOK_DOCK_PATH: /media/dl/book-dock
+            # Top of the folder picker when creating a library.
+            LIBRARY_BROWSE_ROOT: /media/lib
+          envFrom:
+            - secretRef:
+                name: bookorbit
+          probes:
+            # Startup runs the schema migrations before the API listens.
+            startup:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/v1/health
+                  port: 3000
+                periodSeconds: 10
+                failureThreshold: 30
+            liveness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/v1/health
+                  port: 3000
+                periodSeconds: 30
+                timeoutSeconds: 5
+                failureThreshold: 3
+            readiness:
+              enabled: true
+              custom: true
+              spec:
+                httpGet:
+                  path: /api/v1/health
+                  port: 3000
+                periodSeconds: 10
+                timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              # The entrypoint sizes the Node heap to 75% of this; ffmpeg and
+              # poppler run in what is left.
+              memory: 2Gi
+
+  secrets:
+    bookorbit:
+      enabled: true
+      # stringData supplied by values.sops.yaml
+      stringData: {}
+
+  service:
+    bookorbit:
+      controller: bookorbit
+      ports:
+        http:
+          port: 3000
+
+  ingress:
+    bookorbit:
+      className: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+        # Web uploads carry whole audiobooks.
+        nginx.ingress.kubernetes.io/proxy-body-size: "0"
+      hosts:
+        - host: books.m6o.dev
+          paths:
+            - path: /
+              service:
+                identifier: bookorbit
+                port: http
+      tls:
+        - hosts:
+            - books.m6o.dev
+          secretName: bookorbit-tls
+
+  persistence:
+    # Postgres and the app data (covers, caches) share one volume, so a Longhorn
+    # snapshot captures both at the same instant.
+    data:
+      existingClaim: bookorbit-data-lh
+      advancedMounts:
+        bookorbit:
+          bookorbit:
+            - path: /data
+              subPath: data
+          # The image keeps the cluster at /var/lib/postgresql/<major>/docker.
+          postgres:
+            - path: /var/lib/postgresql
+              subPath: postgres
+    media:
+      type: persistentVolumeClaim
+      existingClaim: media-data
+      advancedMounts:
+        bookorbit:
+          bookorbit:
+            - path: /media
