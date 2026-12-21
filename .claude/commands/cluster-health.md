@@ -190,7 +190,8 @@ say one thing. Change one, change both:
 - **`/` is mostly the containerd image cache** (`/var/lib/k3s/agent`). The kubelet removes
   images unused for 48h, and prunes at 85%/80% usage before that
   (`ansible/k3s/install-k3s.yaml`). With only live images, k3s-server sits near 69%,
-  k3s-node-01 near 58% and k3s-node-02 near 34%. The 48h clock restarts with k3s, so growth
+  k3s-node-01 near 58% and k3s-node-02 near 34%. After a Longhorn upgrade k3s-server holds
+  near 80%, because the old instance-manager image stays in use until its volumes detach. The 48h clock restarts with k3s, so growth
   in the two days after a restart is not an item. Neither is a climb that ends in a drop
   with `image_gc_manager` "Removing image" lines in `journalctl -u k3s -u k3s-agent`.
   `NodeRootDiskFillingUp` catches a real trend.
@@ -268,12 +269,21 @@ node in place.
   (`kubectl get pods -A -o json | jq`). Old restart counts all tracing to one past
   timestamp = a prior planned reboot, **not** churn — say so rather than alarming. Note
   the `reason`: an **OOMKilled** terminated-state feeds §3.
+- **`exit=143` with `failed liveness probe` events** on a node at full CPU is starvation,
+  not a crash. Containers without a CPU request (metallb, most of longhorn-system) lose
+  their CPU share first, so a 1s probe times out there while everything else stays up.
+  Match the restart hours to that node's CPU before suspecting the app.
 - **Pods much younger than their node** mean something deployed recently. A fresh
   ReplicaSet hash plus a fresh image pull across `cert-manager`/`argocd`/`monitoring` is
   an **Ansible or Helm run in flight**, not a fault — and every app it touched will show
   startup churn in §6. Establish this *before* triaging logs, or the run reads as a
   cluster-wide incident:
   `kubectl get pods -A --sort-by=.metadata.creationTimestamp | tail -20`.
+
+**Open monitoring gap** — `PodCrashLooping` needs a `CrashLoopBackOff` wait, so a container
+killed by its probe a dozen times an hour never alerts. Proposed, not applied:
+`ContainerRestartChurn`, `increase(kube_pod_container_status_restarts_total[1h]) > 3` for
+15m, warning.
 
 **Silent failures** — `Running` with `0 restarts` is not proof of health. These modes
 present as a perfectly green pod (so does a wedged NFS mount, caught in §1):
@@ -565,8 +575,7 @@ count and the diff; do not re-fetch per day:
 
 ```
 B=$(kubectl get backups.longhorn.io -n longhorn-system -o json \
-  | jq -r '.items[]|select(.status.state=="Completed")|"\(.status.snapshotCreatedAt)\t\(.status.volumeName)"' \
-  | while read -r ts vol; do echo "$(date -d "$ts" +%F) $vol"; done | sort -u)
+  | jq -r '.items[]|select(.status.state=="Completed")|"\(.status.snapshotCreatedAt|fromdateiso8601|strflocaltime("%F")) \(.status.volumeName)"' | sort -u)
 echo "$B" | awk '{print $(1)}' | uniq -c | tail -9      # distinct volumes per local day
 comm -23 <(echo "$B"|awk -v d="$(date -d '2 days ago' +%F)" '$(1)==d{print $(2)}') \
          <(echo "$B"|awk -v d="$(date -d yesterday  +%F)" '$(1)==d{print $(2)}')   # what a dip dropped
@@ -614,7 +623,7 @@ target. Two messages, both retried forever:
   recurrence across separate hours is not.
 
 **Volumes on the `longhorn-no-bkp` StorageClass have no backups _by design_** — disposable
-monitoring data, deliberately excluded. Render them ⚪; flagging them as missing-backup is
+data, deliberately excluded. Render them ⚪; flagging them as missing-backup is
 a **false positive**. Enumerate rather than trusting a written list:
 
 ```
