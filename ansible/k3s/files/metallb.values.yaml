@@ -17,3 +17,7 @@ speaker:
       memory: 128Mi
   frr:
     enabled: false
+
+# BGP backend, on by default in the chart. The VIP is announced over L2 only.
+frrk8s:
+  enabled: false
