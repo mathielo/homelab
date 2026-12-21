@@ -93,7 +93,8 @@ All services share the `media-data` PVC (NFS-backed from UNAS-4, mounted at `/me
 ├── dl/                          ← download clients write here
 │   ├── movies/                  ← qBittorrent "nas/movies" category → Radarr imports from here
 │   ├── shows/                   ← qBittorrent "nas/shows" category → Sonarr imports from here
-│   ├── books/                   ← qBittorrent "nas/books" category → BookOrbit imports from here
+│   ├── books/                   ← qBittorrent "nas/books" category
+│   ├── bookorbit/               ← qBittorrent "bookorbit" category → BookOrbit imports from here
 │   ├── book-dock/               ← BookOrbit Library Dock, imports pass through on their way to lib/books
 │   ├── music/                   ← slskd completed downloads → DroppedNeedle imports from here
 │   ├── seeding/                 ← qBittorrent "nas/seeding" category
@@ -110,11 +111,11 @@ All services share the `media-data` PVC (NFS-backed from UNAS-4, mounted at `/me
 
 qBittorrent categories define the per-category save path. ARR download clients must be configured with the **matching category name** so Sonarr/Radarr can track and import only their own downloads.
 
-| qBittorrent category | Save path          | ARR service | Download client category in ARR |
-| -------------------- | ------------------ | ----------- | ------------------------------- |
-| `nas/movies`         | `/media/dl/movies` | Radarr      | `nas/movies`                    |
-| `nas/shows`          | `/media/dl/shows`  | Sonarr      | `nas/shows`                     |
-| `nas/books`          | `/media/dl/books`  | BookOrbit   | `nas/books`                     |
+| qBittorrent category | Save path             | ARR service | Download client category in ARR |
+| -------------------- | --------------------- | ----------- | ------------------------------- |
+| `nas/movies`         | `/media/dl/movies`    | Radarr      | `nas/movies`                    |
+| `nas/shows`          | `/media/dl/shows`     | Sonarr      | `nas/shows`                     |
+| `bookorbit`          | `/media/dl/bookorbit` | BookOrbit   | `bookorbit`                     |
 
 Categories and per-instance preferences are managed declaratively via scripts in [scripts/qbt/](../scripts/qbt/): `apply-categories.sh <instance>` pushes that instance's block of [`categories.yaml`](../scripts/qbt/categories.yaml) (category → save path; each instance has its own set) and `apply-prefs.sh <instance>` pushes [`prefs.yaml`](../scripts/qbt/prefs.yaml), both through the WebUI API.
 
@@ -428,7 +429,7 @@ Browse `https://books.m6o.dev` and create the admin account with `SETUP_BOOTSTRA
 
    | Client      | Value                                                                              | Path mapping (same on both sides) |
    | ----------- | ---------------------------------------------------------------------------------- | --------------------------------- |
-   | qBittorrent | `http://qbt-mam.media.svc.cluster.local:8080` + WebUI login, category `nas/books`  | `/media/dl/books`                 |
+   | qBittorrent | `http://qbt-mam.media.svc.cluster.local:8080` + WebUI login, category `bookorbit`  | `/media/dl/bookorbit`             |
    | SABnzbd     | `http://sabnzbd.media.svc.cluster.local:8080` + API key (Step 1), category `books` | `/media/dl/usenet/books`          |
 
    **Test hardlink** on each mapping confirms that imports don't copy.
