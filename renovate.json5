@@ -410,11 +410,13 @@
       description: 'Immich (server, machine learning, its Postgres and Valkey)',
       matchDatasources: [
         'docker',
+        'github-releases',
       ],
       matchPackageNames: [
         'ghcr.io/immich-app/immich-server',
         'ghcr.io/immich-app/immich-machine-learning',
         'ghcr.io/immich-app/postgres',
+        'immich-app/immich',
         'valkey/valkey',
       ],
       groupName: 'immich',
@@ -432,6 +434,19 @@
         'ghcr.io/immich-app/immich-machine-learning',
       ],
       versioning: 'regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-rc\\.(?<prerelease>\\d+))?$',
+    },
+    {
+      // The image has over 60,000 tags, which the hosted app fails to list.
+      // Release tags are identical to the image tags.
+      description: 'Immich machine learning: versions from GitHub releases',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-machine-learning',
+      ],
+      overrideDatasource: 'github-releases',
+      overridePackageName: 'immich-app/immich',
     },
     {
       // Tags are <pg major>-vectorchord<x.y.z>-pgvector<x.y.z>: the Postgres major
