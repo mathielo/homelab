@@ -37,6 +37,12 @@ list. `rebase-branch` marks an open PR; every other marker (`unschedule-`, `appr
 `unlimit-`, `retry-`, `recreate-`) is an upgrade waiting for one. `recreate-` entries sit
 behind a PR that was closed unmerged: they count, and the closed PR's comments say why.
 
+A "failed to look up" warning in the same issue body hides upgrades: Renovate opens no PR
+and lists no checkbox for that package. Check its newest tag by hand and count a newer one
+in Y. If a sibling image from the same release has a PR, that PR's verdict line names the
+missing bump. A lookup that fails on every run needs a `renovate.json5` fix, such as
+`overrideDatasource`.
+
 ## 2. Assess each PR
 
 Batch the lookups in parallel across PRs.
