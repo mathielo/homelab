@@ -397,9 +397,9 @@ Incomplete transfers live on `k3s-node-01`'s SSD (`/mnt/ssd/local/slskd`); finis
 
 Browse `https://dn.m6o.dev` — the first account created is the admin. Then:
 
-1. **Settings → Library** — library path `/media/lib/music`, then run a scan.
+1. **Settings → Library → Folders** — library path `/media/lib/music`, then run a scan.
 
-2. **Settings → Download Client:**
+2. **Settings → Sources:**
 
    | Setting         | Value                                         |
    | --------------- | --------------------------------------------- |
@@ -409,11 +409,11 @@ Browse `https://dn.m6o.dev` — the first account created is the admin. Then:
    | SABnzbd API key | SABnzbd API key (Step 1), category `music`    |
    | Source priority | slskd first, Usenet second                    |
 
-3. **Settings → Indexers / Prowlarr** — `http://prowlarr.media.svc.cluster.local:9696` + Prowlarr API key.
+3. **Settings → Sources → Usenet search** — `http://prowlarr.media.svc.cluster.local:9696` + Prowlarr API key.
 
-4. **Settings → Plex** — `http://plex.media.svc.cluster.local:32400` + Plex token (Step 7), Music library.
+4. **Settings → Services → Plex** — `http://plex.media.svc.cluster.local:32400` + Plex token (Step 7), Music library.
 
-5. **AcoustID** — a free API key from `https://acoustid.org` enables fingerprint verification; without it, matching relies on tags and text.
+5. **Settings → Metadata → AcoustID** — a free API key from `https://acoustid.org` enables fingerprint verification; without it, matching relies on tags and text.
 
 Plexamp plays the library through Plex; DroppedNeedle's Plex login lets Plex users sign in and request.
 
