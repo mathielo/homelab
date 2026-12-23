@@ -7,7 +7,7 @@ app-template:
             repository: ghcr.io/yata-dash/yata-dash
             # Upstream publishes no release tags — only `main`, `dev` and
             # per-commit SHAs. The digest is what pins this; Renovate bumps it.
-            tag: main@sha256:2d76919b3d843dcdac075c1336748fea55177fcebe5874cda7969248921832d1
+            tag: main@sha256:3d557125a4263e65c82187c96d0a4254a4d1d3bdcc647fc6d1e0d99cd7a7ac52
           env:
             TZ: Europe/Stockholm
             # Yata rejects Host headers it wasn't told about (DNS-rebinding
