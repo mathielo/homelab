@@ -65,6 +65,11 @@ Batch the lookups in parallel across PRs.
 - **Local pins and workarounds** — grep the component's files and docs for comments that
   wait on an upstream fix or hold a version back. A bump that resolves one makes removing
   it an action.
+- **Downloads pinned by hash** — a merge restarts the pod, which drops anything it cached
+  outside a volume. When a container downloads a file at startup and checks it against a
+  hash the PR doesn't update, compare that hash with the file upstream serves now. A
+  mismatch is prep work. For SABnzbd's `article-check`, run in the container:
+  `cat /secret/script-sha256; curl -fsSL "$(cat /secret/script-url)" | sha256sum`.
 - **Migrations** — a one-way database migration needs a way back and the disk space for it.
   List them from the migrations directory's history, since the compare API stops at 300
   files: `gh api "repos/<owner/repo>/commits?path=<migrations dir>&sha=<new tag>&since=<old release date>"`.
