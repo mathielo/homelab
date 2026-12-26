@@ -210,6 +210,8 @@ Complete the setup wizard, then configure:
 
 **Config → Scheduling** — `Resume` daily at `22:00` and `Pause` daily at `06:00`, so downloads only run overnight. Grabs made during the day queue at 0% until 22:00.
 
+**Config → Switches** — unwanted extensions `iso, bin` (blacklist), action `Abort`. An NZB that lists one of these fails before downloading, so Sonarr/Radarr move on to another release.
+
 **Config → Specials** — `ext_rename_ignore`: `wv, ape`. Deobfuscate doesn't recognise these lossless audio extensions and would otherwise append a guessed one (`track.wv` → `track.wv.wvp`).
 
 Note the **API key** from Config → General → Security.
@@ -257,6 +259,7 @@ Set up authentication, then:
    - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `nas/movies`
 3. **Settings → Profiles** — configure quality profiles
 4. **Settings → Profiles → Delay Profiles** — default profile: Usenet delay `360`, both bypass options off
+5. **Settings → Profiles → Release Profiles** — `Block .bin posts`: Must Not Contain `/\.bin"?$/i`, any indexer, no tags
 
 Note the **API key** from Settings → General.
 
@@ -270,10 +273,13 @@ Set up authentication, then:
    - qBittorrent: host `qbt-{br,se}.media.svc.cluster.local`, port `8080`, category `nas/shows`
 3. **Settings → Profiles** — configure quality profiles
 4. **Settings → Profiles → Delay Profiles** — default profile: Usenet delay `360`, both bypass options off
+5. **Settings → Profiles → Release Profiles** — `Block .bin posts`: Must Not Contain `/\.bin"?$/i`, any indexer, no tags
 
 Note the **API key** from Settings → General.
 
 The delay profile is there because of SABnzbd's overnight schedule. During the day the file on disk doesn't change, so every new release that beats it gets grabbed: one episode can collect five or six grabs that all download at 22:00. Whichever import first wins, and the rest stay in the queue forever as "Not a Custom Format upgrade". The delay holds a fresh release for 6 hours, measured from when it was published, then grabs the best one seen in that time. Both bypasses must stay off. "Above Custom Format Score" with the default minimum of 0 lets every release through, and "Highest Quality" lets through every same-quality upgrade, which is the case the delay exists for. Releases older than the delay, and manual or interactive searches, are never held.
+
+The release profile is there because broken Usenet posts get indexed under a real release name plus `.mkv.bin`. They score as well as the release they are named after, but contain only fragments of the file.
 
 > :bulb: Now go back to Prowlarr (Step 3) and add Sonarr/Radarr as apps so indexers sync automatically.
 
