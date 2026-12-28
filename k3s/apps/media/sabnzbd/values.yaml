@@ -23,13 +23,15 @@ app-template:
         # Override k8s DNS to fix resolution inside Gluetun VPN.
         # Default dnsPolicy (ClusterFirst) injects ndots:5 + search domains,
         # which causes musl's resolver to exhaust search suffixes through
-        # Gluetun's DoT DNS before trying the bare hostname — failing with
+        # Gluetun's DNS before trying the bare hostname — failing with
         # "Name has no usable address". Using dnsPolicy=None with a manual
-        # config pointing to Gluetun's local DNS avoids this entirely.
+        # config avoids this entirely. The nameserver is a public resolver,
+        # reached through the tunnel, because Gluetun runs with DNS_SERVER off
+        # and leaves /etc/resolv.conf as the pod sets it.
         dnsPolicy: None
         dnsConfig:
           nameservers:
-            - 127.0.0.1
+            - 1.1.1.1
           options:
             - name: ndots
               value: "0"
@@ -135,12 +137,9 @@ app-template:
             # This keeps in-cluster calls (SABnzbd → Sonarr, DNS, etc.) working.
             FIREWALL_OUTBOUND_SUBNETS: "10.42.0.0/16,10.43.0.0/16"
             DNS_UPSTREAM_RESOLVERS: "cloudflare,quad9"
-            # DNS server off makes gluetun skip its local DNS proxy and point
-            # /etc/resolv.conf straight at the upstream resolver. With the proxy
-            # running, its own forwarder resolves via the system resolver, which
-            # the pod's dnsConfig sets to 127.0.0.1 — the proxy itself. Any name
-            # it cannot answer then recurses until a 2s timeout; a repeated
-            # "[::]" lookup at ~130/s held ~8k sockets open and pinned CPU at the
+            # DNS server off makes gluetun skip its local DNS proxy, so lookups go
+            # straight to the nameserver in the pod's dnsConfig. The proxy can
+            # forward names it cannot answer back to itself, which pins CPU at the
             # limit. Queries still leave through the tunnel, so they stay private.
             DNS_SERVER: "off"
           resources:
