@@ -62,6 +62,10 @@ Batch the lookups in parallel across PRs.
   deployment (a new volume, env var or port in `docker-compose*.yml`, chart defaults).
   List the files in the range's compare and read any such diff against our manifests.
   A new mount the code does not read yet is not prep work.
+- **Rendered chart** — for a Helm chart, copy the component to a scratch directory once per
+  version, leaving out `values.sops.yaml`, then run `helm dependency update` and
+  `helm template` on both copies in parallel and diff the output. It shows what the bump
+  changes under our values, and whether any pod template changes, which is what restarts pods.
 - **Local pins and workarounds** — grep the component's files and docs for comments that
   wait on an upstream fix or hold a version back. A bump that resolves one makes removing
   it an action.
@@ -155,3 +159,7 @@ and report the two cases apart.
 
 Argo picks up a merge on its next poll, so match the running pod's image to the new tag
 rather than trusting a rollout that may not have started yet.
+
+A chart bump that leaves the pod templates alone restarts nothing and has no new image to
+match. It is live when the Argo app is `Synced` and `Healthy` with `.status.sync.revision`
+at the merge commit.
