@@ -190,7 +190,7 @@ say one thing. Change one, change both:
 - **`/` is mostly the containerd image cache** (`/var/lib/k3s/agent`). The kubelet removes
   images unused for 48h, and prunes at 85%/80% usage before that
   (`ansible/k3s/install-k3s.yaml`). With only live images, k3s-server sits near 69%,
-  k3s-node-01 near 58% and k3s-node-02 near 34%. After a Longhorn upgrade k3s-server holds
+  k3s-node-01 near 76% and k3s-node-02 near 35%. After a Longhorn upgrade k3s-server holds
   near 80%, because the old instance-manager image stays in use until its volumes detach. The 48h clock restarts with k3s, so growth
   in the two days after a restart is not an item. Neither is a climb that ends in a drop
   with `image_gc_manager` "Removing image" lines in `journalctl -u k3s -u k3s-agent`.
@@ -330,6 +330,18 @@ present as a perfectly green pod (so does a wedged NFS mount, caught in §1):
   `AutoSalvaged` events and confirm the volumes came back. Bounces happen occasionally and
   are dropped from the report when everything came back; only lasting damage (a volume
   still degraded, a pod not ready, a port-forward lost) is an item.
+- **Gateway or switch restart** — the nodes reach the network through a wireless bridge, so
+  their carrier counts stay at 0 and nothing in k8s records it. Uptime Kuma's `Failing:`
+  lines time it to the minute, and the uptimes name the device:
+
+  ```
+  kubectl logs -n dashboard deploy/uptime-kuma --all-containers --since="$W" --timestamps | grep Failing
+  ssh UGCMax 'uptime; tail -3 /var/log/reboot-time.log'
+  ```
+
+  The switch's and APs' uptimes come from `unifi_list_devices`. When the user asks about a
+  blip, run this over at least 3h even if `W` is shorter: a restart just before the window
+  is the likeliest answer. End-state rules are the same as for a bounce.
 
 ## 3. Resource right-sizing (requests/limits balance)
 
