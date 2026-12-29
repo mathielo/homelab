@@ -16,7 +16,7 @@ app-template:
               memory: 384Mi
             limits:
               cpu: 1000m
-              memory: 768Mi
+              memory: 1Gi
 
   service:
     bazarr:
