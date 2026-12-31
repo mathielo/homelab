@@ -10,7 +10,7 @@
 #   docker build -t ghcr.io/mathielo/ytdl-sub-vaapi:$TAG k3s/apps/media/ytdl-sub
 #   docker push ghcr.io/mathielo/ytdl-sub-vaapi:$TAG
 # then set image.tag in values.yaml to $TAG.
-FROM ghcr.io/jmbannon/ytdl-sub:2026.12.10
+FROM ghcr.io/jmbannon/ytdl-sub:2026.12.29
 
 USER root
 RUN apk add --no-cache \
