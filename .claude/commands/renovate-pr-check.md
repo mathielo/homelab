@@ -13,7 +13,7 @@ branch, no changes to the cluster.
 
 `--merge` in the arguments approves in advance every PR whose verdict is a bare **Safe to
 merge**: go straight to **After approval** for those once the report is out. A verdict
-that names a follow-up step (a playbook, an image build) needs the user anyway, so it
+that names a follow-up step (a playbook, the ytdl-sub image tag) needs the user anyway, so it
 stays in the closing offer; merging it alone would leave git ahead of the live version.
 
 ## 1. Collect
@@ -89,11 +89,11 @@ Batch the lookups in parallel across PRs.
 
 What a merge does depends on the path:
 
-| Path                                 | Effect of merging                                                         |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| `k3s/`                               | ArgoCD deploys it within minutes                                          |
-| `ansible/`                           | Nothing until the playbook that reads the changed file runs               |
-| `k3s/apps/media/ytdl-sub/Dockerfile` | Nothing until the image is rebuilt and `values.yaml`'s tag is moved to it |
+| Path                                 | Effect of merging                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `k3s/`                               | ArgoCD deploys it within minutes                                                      |
+| `ansible/`                           | Nothing until the playbook that reads the changed file runs                           |
+| `k3s/apps/media/ytdl-sub/Dockerfile` | Nothing until `scripts/ytdl-sub-image.sh` runs and its `values.yaml` change is pushed |
 
 A step that follows the merge is not prep work. The PR is still safe, and the verdict line
 names the step.
@@ -150,7 +150,12 @@ put the next PR in conflict; leave that one for Renovate to rebase and say so.
 
 For the `k3s/` ones, watch until the new version is running, then confirm from its logs
 that it started cleanly. Not every app has probes, so `Ready` alone proves nothing. Hand
-over the commands for any playbook or image build; the user runs those.
+over the command for any playbook; the user runs those.
+
+For ytdl-sub, run `git pull --ff-only` and then `scripts/ytdl-sub-image.sh`, every time its
+Dockerfile gets a Renovate bump. That includes a PR the user merged: when the Dockerfile's
+`FROM` version is ahead of the tag in `values.yaml`, the image is still to be built. Leave
+the `values.yaml` change for the user to commit, and say that it is waiting.
 
 A restart also surfaces faults that were already there: credentials changed while the old
 pod stayed connected, a pinned hash on a file it had cached. Before blaming the bump for a
