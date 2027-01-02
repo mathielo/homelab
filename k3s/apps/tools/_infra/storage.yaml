@@ -1,0 +1,38 @@
+---
+# ---------------------------------------------------------------------------
+# PersistentVolume to the "Photos" share on the UniFi NAS (10.10.50.4, VLAN 50).
+# The capacity mirrors the share's quota; NFS does not enforce it from here.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: photos-data
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nconnect=4
+  nfs:
+    server: 10.10.50.4
+    path: /var/nfs/shared/Photos
+
+---
+# Immich's /data root: upload/, library/, thumbs/, encoded-video/, profile/
+# and backups/ (its nightly database dumps).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: photos-data
+  namespace: tools
+spec:
+  storageClassName: ""
+  volumeName: photos-data
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 4Ti

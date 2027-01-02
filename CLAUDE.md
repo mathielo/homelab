@@ -51,8 +51,9 @@ as findings of the run itself:
   be promoted to that command's accept-list; the same fix proposed run after run and
   never applied should escalate, not repeat verbatim.
 
-End such a run with the proposed edit as a concrete diff. "Nothing to change" is a
-valid conclusion; not looking is not. The user applies and commits it, per the git
+End such a run with the edit: one line naming it when it was applied (the user reads
+`git diff`), the concrete diff when it is only proposed. "Nothing to change" is a valid
+conclusion and needs no mention; not looking is not. The user commits it, per the git
 policy above.
 
 Durable facts a run uncovers (a real threshold, a failure mode, a fix) belong in
@@ -154,6 +155,8 @@ Scheme: `10.10.<VLAN_ID>.x` — VLAN ID doubles as the subnet's third octet.
   - NFS share `Media` (52 TB quota) exported to k3s nodes at `/var/nfs/shared/Media`
   - NFS share `Backups` exported to k3s nodes at `/var/nfs/shared/Backups`
   - NFS share `k3s` exported to k3s nodes at `/var/nfs/shared/k3s` — dedicated Longhorn backup target
+  - NFS share `ROMs` exported to k3s nodes at `/var/nfs/shared/ROMs` — `roms-data` PVC (RomM, Syncthing)
+  - NFS share `Photos` exported to k3s nodes at `/var/nfs/shared/Photos` — `photos-data` PVC (Immich)
   - `media-data` PVC mounts the full `Media` share; `dl/` and `lib/` are top-level subdirs — same mount enables hardlinks between download clients and ARR library moves
 - **k3s cluster**: Multi-node Kubernetes (server + 2 agents) running Prometheus, Alertmanager, Grafana, Loki, Promtail, smartctl-exporter
   - Server: `k3s-server` (M75q-1) at `10.10.50.10`

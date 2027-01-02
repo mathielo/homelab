@@ -23,23 +23,18 @@ app-template:
         # Override k8s DNS to fix resolution inside Gluetun VPN.
         # Default dnsPolicy (ClusterFirst) injects ndots:5 + search domains,
         # which causes musl's resolver to exhaust search suffixes through
-        # Gluetun's DoT DNS before trying the bare hostname — failing with
+        # Gluetun's DNS before trying the bare hostname — failing with
         # "Name has no usable address". Using dnsPolicy=None with a manual
-        # config pointing to Gluetun's local DNS avoids this entirely.
+        # config avoids this entirely. The nameserver is a public resolver,
+        # reached through the tunnel, because Gluetun runs with DNS_SERVER off
+        # and leaves /etc/resolv.conf as the pod sets it.
         dnsPolicy: None
         dnsConfig:
           nameservers:
-            - 127.0.0.1
+            - 1.1.1.1
           options:
             - name: ndots
               value: "0"
-        # Shelfarr hands SABnzbd Prowlarr download URLs (addurl) to fetch itself.
-        # prowlarr.m6o.dev only exists in the Pi-hole split-DNS, which Gluetun's
-        # public upstream can't see, so it is pinned to the ingress VIP here.
-        hostAliases:
-          - ip: 10.10.50.3
-            hostnames:
-              - prowlarr.m6o.dev
       initContainers:
         # Runs once before gluetun/sabnzbd start. Seeds sabnzbd.ini with the
         # host whitelist so the UI is accessible via the ingress hostname on
@@ -79,7 +74,7 @@ app-template:
         gluetun:
           image:
             repository: ghcr.io/qdm12/gluetun
-            tag: v3.41.3
+            tag: v3.41.4
           restartPolicy: Always
           securityContext:
             capabilities:
@@ -140,17 +135,13 @@ app-template:
             SERVER_COUNTRIES: Sweden
             # Allow traffic to k3s pod CIDR + service CIDR to bypass the VPN tunnel.
             # This keeps in-cluster calls (SABnzbd → Sonarr, DNS, etc.) working.
-            # The ingress VIP is for the prowlarr.m6o.dev hostAliases entry.
-            FIREWALL_OUTBOUND_SUBNETS: "10.42.0.0/16,10.43.0.0/16,10.10.50.3/32"
+            FIREWALL_OUTBOUND_SUBNETS: "10.42.0.0/16,10.43.0.0/16"
             DNS_UPSTREAM_RESOLVERS: "cloudflare,quad9"
-            # DoT off makes gluetun skip its local DNS proxy and point
-            # /etc/resolv.conf straight at the upstream resolver. With the proxy
-            # running, its own forwarder resolves via the system resolver, which
-            # the pod's dnsConfig sets to 127.0.0.1 — the proxy itself. Any name
-            # it cannot answer then recurses until a 2s timeout; a repeated
-            # "[::]" lookup at ~130/s held ~8k sockets open and pinned CPU at the
+            # DNS server off makes gluetun skip its local DNS proxy, so lookups go
+            # straight to the nameserver in the pod's dnsConfig. The proxy can
+            # forward names it cannot answer back to itself, which pins CPU at the
             # limit. Queries still leave through the tunnel, so they stay private.
-            DOT: "off"
+            DNS_SERVER: "off"
           resources:
             requests:
               cpu: 250m
@@ -163,7 +154,7 @@ app-template:
         sabnzbd:
           image:
             repository: ghcr.io/hotio/sabnzbd
-            tag: release-5.1.3
+            tag: release-5.2.1
           env:
             PUID: "1000"
             PGID: "1000"
@@ -184,7 +175,7 @@ app-template:
         article-check:
           image:
             repository: ghcr.io/hotio/sabnzbd
-            tag: release-5.1.3
+            tag: release-5.2.1
           command:
             - /bin/bash
             - /scripts/article-check.sh
@@ -193,9 +184,10 @@ app-template:
             # The image points these at /config, which this container can't write to.
             XDG_CONFIG_HOME: /tmp/.config
             XDG_CACHE_HOME: /tmp/.cache
-            # Renovate bumps the version only: update PENNE_SHA256 in the same PR.
-            PENNE_VERSION: "0.7.0"
-            PENNE_SHA256: 463a6bc1acf7b9d17962eb068136b3ef660478154d5fd9a6574f86ba5bc106be
+            # Renovate updates the tag and the hash together, and its regex expects these two
+            # lines adjacent and in this order.
+            PENNE_TAG: "penne-v0.10.0"
+            PENNE_SHA256: 9ecc5de429b03c41866781aeac7bc03e1052237d3fba1c5bc245363040f7a03d
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -241,7 +233,7 @@ app-template:
             if [ -f /state/enabled ]; then
               if [ ! -x /tmp/bin/penne ]; then
                 curl -fsSL --max-time 300 -o /tmp/penne.download \
-                  "https://github.com/franzopl/pesto/releases/download/penne-v${PENNE_VERSION}/penne-linux-x86_64-musl" \
+                  "https://github.com/franzopl/pesto/releases/download/${PENNE_TAG}/penne-linux-x86_64-musl" \
                   && echo "${PENNE_SHA256}  /tmp/penne.download" | sha256sum -c - \
                   && chmod +x /tmp/penne.download \
                   && mv /tmp/penne.download /tmp/bin/penne
@@ -250,7 +242,7 @@ app-template:
               echo "$pin" | sha256sum -c --status - 2>/dev/null \
                 || curl -fsSL --max-time 60 -o /tmp/remote-check.download "$(cat /secret/script-url)"
               if echo "$pin" | sha256sum -c - \
-                && sed -E "s|^([A-Z_]+_API_KEY)=\"YOUR_API_KEY\"\$|\1=\"$(cat /secret/api-key)\"|" \
+                && sed -E "s|^([A-Z_]+_API_KEY)=\"(YOUR_API_KEY)?\"\$|\1=\"$(cat /secret/api-key)\"|" \
                   /tmp/remote-check.download > /tmp/remote-check.sh; then
                 bash /tmp/remote-check.sh &
                 wait $!

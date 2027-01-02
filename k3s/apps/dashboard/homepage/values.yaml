@@ -11,7 +11,7 @@ app-template:
         homepage:
           image:
             repository: ghcr.io/gethomepage/homepage
-            tag: v2.8.0
+            tag: v2.11.1
           env:
             TZ: Europe/Stockholm
             # Homepage rejects Host headers it wasn't told about (DNS-rebinding
@@ -142,7 +142,7 @@ app-template:
             Quick links:
               tab: Home
               style: row
-              columns: 6
+              columns: 5
               iconsOnly: true
             Health:
               tab: Home
@@ -195,6 +195,9 @@ app-template:
 
         kubernetes.yaml: |
           mode: cluster
+          # No service is discovered from Ingress annotations, and the ClusterRole
+          # doesn't grant listing them.
+          ingress: false
 
         widgets.yaml: |
           # Cluster totals only — per-node CPU/memory lives in the Grafana
@@ -247,9 +250,6 @@ app-template:
               - SearXNG:
                   icon: searxng.png
                   href: https://srx.m6o.dev
-              - Miniflux:
-                  icon: miniflux.png
-                  href: https://miniflux.m6o.dev
 
           - Health:
               - Grafana:
@@ -307,11 +307,11 @@ app-template:
                     type: bazarr
                     url: http://bazarr.media.svc.cluster.local:6767
                     key: "{{ "{{HOMEPAGE_VAR_BAZARR_KEY}}" }}"
-              - Audiobookshelf:
+              - BookOrbit:
                   href: https://books.m6o.dev
-                  description: Audiobooks & ebooks
-                  icon: audiobookshelf.png
-                  siteMonitor: http://audiobookshelf.media.svc.cluster.local:13378/healthcheck
+                  description: Ebooks, audiobooks & requests
+                  icon: bookorbit.png
+                  siteMonitor: http://bookorbit.media.svc.cluster.local:3000/api/v1/health
 
           - Automation:
               - Prowlarr:
@@ -342,11 +342,6 @@ app-template:
                   description: Music requests & discovery
                   icon: mdi-music-circle
                   siteMonitor: http://droppedneedle.media.svc.cluster.local:8688/health
-              - Shelfarr:
-                  href: https://shelfarr.m6o.dev
-                  description: Book requests & search
-                  icon: mdi-bookshelf
-                  siteMonitor: http://shelfarr.media.svc.cluster.local/up
 
           - Games:
               - RomM:
@@ -483,14 +478,11 @@ app-template:
                   description: Metasearch · dashboard search bar
                   icon: searxng.png
                   siteMonitor: http://searxng.tools.svc.cluster.local:8080
-              - Miniflux:
-                  href: https://miniflux.m6o.dev
-                  description: RSS reader
-                  icon: miniflux.png
-                  widget:
-                    type: miniflux
-                    url: http://miniflux.tools.svc.cluster.local:8080
-                    key: "{{ "{{HOMEPAGE_VAR_MINIFLUX_KEY}}" }}"
+              - Immich:
+                  href: https://photos.m6o.dev
+                  description: Photo & video library
+                  icon: immich.png
+                  siteMonitor: http://immich.tools.svc.cluster.local:2283/api/server/ping
 
           # Root-filesystem headroom only. Everything else glances can report
           # (CPU, memory, load, sensors) is in the Grafana homelab-overview
@@ -503,7 +495,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.10:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - k3s-node-01:
                   icon: ubuntu.png
@@ -511,7 +503,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.11:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - k3s-node-02:
                   icon: ubuntu.png
@@ -519,7 +511,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.50.12:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
               - pi-hole:
                   icon: pi-hole.png
@@ -527,7 +519,7 @@ app-template:
                   widget:
                     type: glances
                     url: http://10.10.53.53:61208
-                    version: 4
+                    version: 5
                     metric: fs:/
 
         bookmarks.yaml: |

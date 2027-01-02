@@ -1,6 +1,6 @@
 # qBittorrent preferences pushed via /api/v2/app/setPreferences.
 # Tuned for power-seeder profile on k3s-node-02 (i5-14500T, 16 GB RAM, Samsung 990 Pro NVMe),
-# two instances per node. Apply with: scripts/qbt/apply-prefs.sh <instance>
+# three instances per node. Apply with: scripts/qbt/apply-prefs.sh <instance>
 
 # === Downloads / Save Management ===
 save_path: /r0 # Default save path (DAS RAID0)
@@ -61,6 +61,5 @@ reannounce_when_address_changed: true # Re-announce when IP/port changes (VPN re
 connection_speed: 10 # Connection attempts per second
 socket_backlog_size: 256 # TCP listen() backlog
 
-# === Torrent .torrent file export (for cross-seed) ===
-export_dir: "" # Export active .torrent files here
-export_dir_fin: "" # Export completed .torrent files here
+# === .torrent file backup ===
+torrent_files_backup_enabled: false # Save backup copies of added .torrent files

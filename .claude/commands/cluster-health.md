@@ -1,11 +1,11 @@
 ---
 description: Health sweep of the k3s cluster (firing alerts, node metrics, pods, resource balance, ArgoCD, Longhorn, per-app logs, warnings) — read-only against infra; when the repo is clean it may apply resource sizing to values.yaml and its own skill-feedback edits to this file
 argument-hint: "[log window, e.g. 1h, 6h — default 1h]"
-allowed-tools: Bash(kubectl get:*), Bash(kubectl top:*), Bash(kubectl logs:*), Bash(kubectl describe:*), Bash(kubectl exec:*), Bash(ssh:*), Bash(git status:*), Bash(git diff:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(tail:*), Bash(head:*), Bash(cut:*), Bash(sort:*), Bash(uniq:*), Bash(comm:*), Bash(seq:*), Bash(wc:*), Bash(tr:*), Bash(for:*), Read, Edit
+allowed-tools: Bash(kubectl get:*), Bash(kubectl top:*), Bash(kubectl logs:*), Bash(kubectl describe:*), Bash(kubectl exec:*), Bash(ssh:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), Bash(jq:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(tail:*), Bash(head:*), Bash(cut:*), Bash(sort:*), Bash(uniq:*), Bash(comm:*), Bash(seq:*), Bash(wc:*), Bash(tr:*), Bash(for:*), Read, Edit
 ---
 
-Run an on-demand health check of the homelab k3s cluster and give me a structured
-report. Log scan window: `$0` (default `1h` if empty), written `W` below.
+Run an on-demand health check of the homelab k3s cluster and report in the **Output**
+format. Log scan window: `$0` (default `1h` if empty), written `W` below.
 
 **The infrastructure is strictly read-only**: `kubectl get`/`top`/`logs`/`describe`/
 `exec` of read commands, and read-only `ssh` OS inspection. No `apply`/`edit`/`patch`/
@@ -16,11 +16,29 @@ it, both behind §3's clean-tree gate: **`resources:` requests/limits** in `valu
 (§3) and **this file** (skill feedback). Never `git add`/`commit`/`push`.
 
 Batch independent commands in parallel, then **interpret** the results — don't dump raw
-output. Separate real problems from known-benign noise. The standing goal is a
-**warning-free environment**, so actively hunt warnings and, for each, decide whether
-it's fixable or must be accepted (§8).
+output. Separate real problems from known-benign noise. Hunt warnings thoroughly and
+decide for each whether it's fixable or accepted (§8), but the report shows a status table and
+only the findings that need action (**Output**); thoroughness is in the investigation.
 
-## 0. Firing alerts (start here)
+## Recent changes (read first)
+
+What changed in the window explains most of what the sections below find, and points at
+what to test. Read it before any check, over `W` or 7 days, whichever is longer:
+
+```
+git log --since='7 days ago' --date=format-local:'%m-%d %H:%M' --format='%h %ad %s' --stat
+git status --porcelain
+```
+
+- **Match onset to commit** — a condition that started within minutes of a version bump or
+  a playbook run is that change until shown otherwise. Quote the commit in the item.
+- **Check what a bump could have broken without failing a pod** — renamed settings,
+  changed defaults.
+- **A merged `ansible/` commit is live only after its playbook ran.** §4 detects that for
+  `ansible/k3s/`; for the others (`bootstrap.yaml`, `pihole/`, `glances.yaml`) read the one
+  setting the commit changed on a target host.
+
+## 0. Firing alerts
 
 The alert rules in `k3s/apps/monitoring/prometheus/values.yaml` (node/disk/PVC, Longhorn,
 SMART, ingress, cert expiry, Pi-hole HA) are the authoritative statement of what
@@ -42,11 +60,19 @@ L='\(.metric.pvc // .metric.persistentvolumeclaim // .metric.device // .metric.p
 `node` is the last resort in `L`: on kube-state-metrics alerts it names the node the KSM pod
 runs on, not the target, so a `DeploymentNotAvailable` would read as a node.
 
-**Firing now** — every one goes into the §8 table; a report that says 🟢 while an
-*unassessed* alert is firing is wrong. `pending` ones are leads worth naming.
+**Firing now** — every one is assessed in §8; a report that says 🟢 while an
+*unassessed* alert is firing is wrong. `pending` ones are leads to investigate.
 
 ```
 PQ 'ALERTS' | jq -r ".data.result[]|\"\(.metric.alertstate)\t\(.metric.severity)\t\(.metric.alertname)\t$L\"" | sort -u
+```
+
+Log-based rules (`k3s/apps/monitoring/loki/templates/rules.yaml`) go from Loki's ruler
+straight to Alertmanager and never appear in `ALERTS`, here or in the history below:
+
+```
+kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/prometheus/api/v1/alerts \
+  | jq -r '.data.alerts[]|"\(.state)\t\(.labels.alertname)\tsince=\(.activeAt)"'
 ```
 
 **Fired since the last run** — the instant vector shows only this second, and the
@@ -62,17 +88,17 @@ PQR 'max_over_time(ALERTS{alertstate="firing"}[1h])' | jq -r ".data.result[]|\"\
 The `[1h]` window is load-bearing: a bare `ALERTS` range query samples one instant per
 hourly step, so an alert that fires and clears between two samples — a node reboot's
 `DeploymentNotAvailable`, a 10-minute `DiskTemperatureCritical` — never appears.
-`.values|length` then counts hours with any firing sample.
+`.values|length` then counts hours with any firing sample. `PQR`'s range defaults to 7
+days; pass the run's window as its second argument in `date -d` words (`'24 hours ago'`).
 
-Report these separately from the live ones — an alert that fired and cleared is history,
-not a current fault — but they are the evidence §1–§7 are mostly blind to, and they are
-what evaluates a standing condition's re-open trigger. A repeat across separate days is a
-pattern: say how many times.
+An alert that fired and cleared is history, not a current fault, but it is the evidence
+§1–§7 are mostly blind to, and it is what evaluates a standing condition's re-open trigger.
+Trace each one to its end state: it becomes an Output item only if it left something
+degraded (a backup still missing, a volume still rebuilding) or keeps recurring with
+damage. A blip that cleared clean is dropped.
 
-An alert in §8's **standing accepted conditions** is already assessed and does not force
-the verdict down. Give it one line (`🟢 healthy — 1 standing: DAS disk temps`) and move
-on; re-litigating it every run is the noise this check exists to remove. Do still evaluate
-its **re-open trigger**.
+An alert in §8's **standing accepted conditions** is already assessed: it shows only as a ⚪
+summary row. Do still evaluate its **re-open trigger**.
 
 This section also keeps the skill honest, both ways:
 
@@ -121,14 +147,16 @@ for h in $(kubectl get nodes -o name | cut -d/ -f2); do echo "### $h"; ssh -o Co
    echo "psi_cpu=$(awk "/some/{print \$(3)}" /proc/pressure/cpu) psi_io=$(awk "/some/{print \$(3)}" /proc/pressure/io) psi_mem=$(awk "/some/{print \$(3)}" /proc/pressure/memory)";
    echo "dstate=$(ps -eo stat= | grep -c "^D") up=$(awk "{print int(\$(1)/86400)}" /proc/uptime)d";
    echo "aa_signal_denied_1h=$(journalctl -k -q --since -1h --grep "apparmor=\"DENIED\" operation=\"signal\"" | wc -l)";
+   echo "node_dns=$(timeout 5 getent hosts registry-1.docker.io >/dev/null && echo ok || echo FAIL) pause_image=$(sudo /usr/local/bin/k3s ctr -a /run/k3s/containerd/containerd.sock -n k8s.io images ls -q 2>/dev/null | grep -c mirrored-pause)";
    grep " nfs " /proc/mounts | awk "{print \$(2)}" | grep -v kubelet;
    echo "failed_units=$(systemctl --failed --no-legend --plain | awk "{print \$(1)}" | tr "\n" " ")";
    test -e /var/run/reboot-required.pkgs && echo "reboot_pending=$(tr "\n" " " < /var/run/reboot-required.pkgs)" || echo "reboot_pending=none";
    df -h -x tmpfs -x devtmpfs -x overlay -x efivarfs --output=target,size,used,pcent | tail -n +2 | grep -vE "/boot/efi"'; echo; done
 ```
 
-Render **two tables** so runs can be eyeballed side by side, every row led by a **Status**
-column (🟢 ok / 🟡 warning / 🔴 critical / ⚪ by-design) = its worst breached metric:
+Tabulate these for the assessment (they roll up into the Nodes and Disk space summary
+rows), each row's **Status** (🟢 ok / 🟡 warning / 🔴 critical / ⚪ by-design) = its
+worst breached metric:
 
 - **Compute**, one row per node: `Status | Cores | Load 1/5/15 | Load÷core | CPU busy% | iowait% | Blk I/O in/out | Mem`.
   `Load÷core` (load15 ÷ cores) is the real saturation signal, not raw load.
@@ -138,7 +166,7 @@ column (🟢 ok / 🟡 warning / 🔴 critical / ⚪ by-design) = its worst brea
 Thresholds **mirror the alert rules** deliberately, so the check and the always-on rule
 say one thing. Change one, change both:
 
-| Metric                | 🟡        | 🔴                                | Alert rule                              |
+| Metric                | 🟡         | 🔴                                 | Alert rule                              |
 | --------------------- | --------- | --------------------------------- | --------------------------------------- |
 | `Load÷core`           | >1.0      | >2.0                              | — (none; see k3s-server caveat)         |
 | `CPU busy`            | >85%      | —                                 | `NodeHighCPU` (>85%, 15m)               |
@@ -149,23 +177,40 @@ say one thing. Change one, change both:
 | Disk use              | ≥85%      | ≥90%                              | `NodeDiskPressure` / `NodeDiskCritical` |
 | `aa_signal_denied_1h` | >0        | —                                 | —                                       |
 | `failed_units`        | —         | any                               | —                                       |
+| `node_dns`            | —         | FAIL                              | —                                       |
+| `pause_image`         | 0         | —                                 | —                                       |
 
-- **`/mnt/r0` (k3s-node-02) is always ⚪** — never 🟡/🔴, never carried to §8. It is a bulk
-  media array whose working state is full; the disk rules exclude it by
+- **`/mnt/r0` (k3s-node-02) usage is always ⚪** — never 🟡/🔴, never reported. Any fill
+  level from empty to full is normal for this bulk media array; the disk rules exclude it by
   `mountpoint!="/mnt/r0"` for the same reason.
 - **PSI over load** — `/proc/pressure/*` `avg60` is the honest saturation signal.
   **k3s-server's load average lies**: it spikes to 10–20 with CPU idle, zero iowait and
   flat PSI (thread-churn artifact). There, judge by PSI and `CPU busy`, and never open a
   §8 warning on `Load÷core` alone. On node-02 the load is real.
-- **`/` trends high** on every node (containerd image cache in `/var/lib/k3s/agent`). Note
-  ≥85%, but kubelet image-GC self-prunes at 85%/80% (`ansible/k3s/install-k3s.yaml`), so
-  high-but-stable is not a finding; `NodeRootDiskFillingUp` catches a real trend.
+- **`/` is mostly the containerd image cache** (`/var/lib/k3s/agent`). The kubelet removes
+  images unused for 48h, and prunes at 85%/80% usage before that
+  (`ansible/k3s/install-k3s.yaml`). With only live images, k3s-server sits near 69%,
+  k3s-node-01 near 76% and k3s-node-02 near 35%. After a Longhorn upgrade k3s-server holds
+  near 80%, because the old instance-manager image stays in use until its volumes detach. The 48h clock restarts with k3s, so growth
+  in the two days after a restart is not an item. Neither is a climb that ends in a drop
+  with `image_gc_manager` "Removing image" lines in `journalctl -u k3s -u k3s-agent`.
+  `NodeRootDiskFillingUp` catches a real trend.
 
 - **`aa_signal_denied_1h` > 0** — containers are carrying the stacked AppArmor label and
   can't signal their own processes (`99-apparmor-containers.conf` in
   `ansible/k3s/install-k3s.yaml` missing or not yet applied to running pods). Name the
   senders with `journalctl -k --since -1h --grep 'operation="signal"'`; comms with spaces,
   like .NET's thread names, are hex-encoded in the audit record.
+
+- **`node_dns` FAIL** — the node itself cannot resolve outside names, so no image pull
+  works there: every new pod on it sticks in `ContainerCreating`, while running pods (which
+  resolve through CoreDNS) look fine. `resolvectl status` shows which link owns the lookup;
+  a `tailscale0` link with domain `~.` means Tailscale DNS took over the node, which the
+  `accept-dns=false` task in `ansible/tailscale.yaml` prevents.
+
+- **`pause_image` 0** — the node has lost its pod sandbox image, so even a pod whose own
+  image is cached needs a registry pull before it can start. Harmless while `node_dns` is
+  ok; together with a DNS or registry outage it blocks every new pod on that node.
 
 - **`failed_units`** — read the reason with `systemctl status <unit>` on that node. A
   failed oneshot like `nfs-server` doesn't come back by itself and nothing alerts on it;
@@ -189,21 +234,26 @@ k8s. Two rules before calling it:
     echo ---; ps -eo pid,stat,wchan:30,comm --no-headers | awk "\$(2) ~ /^D/"'
   ```
 
+**NAS rebooting** (the user says so, or `timeout 3 bash -c 'echo > /dev/tcp/10.10.50.4/2049'`
+fails): add `-x nfs -x nfs4` to the pass's `df`, which otherwise blocks on the hard mount
+until the NAS answers. node-02's node-exporter stalls on the same mount, so for that window
+it logs `broken pipe` and raises `PrometheusTargetDown` (pending); both clear once the NAS is
+back and are not items.
+
 **Pending kernel reboot** — the nodes install security updates unattended but never reboot
 themselves, because an unattended reboot tears Longhorn volumes off mid-write (§5); the
 reboot is deferred to `make shutdown` / `make startup`. Nothing in `kubectl` shows it and
 no alert covers it, so the marker file in the pass above is its only coverage.
 
-A pending kernel is **routine maintenance, not a fault** — never 🔴, and it does not count
-against warning-free. Ubuntu ships a new kernel roughly every two weeks, so a node is
-almost always one behind; the nodes sit on the isolated Servers VLAN with nothing publicly
+A pending kernel is **routine maintenance, not a fault** — never 🔴. Ubuntu ships a new
+kernel roughly every two weeks, so a node is almost always one behind; the nodes sit on the isolated Servers VLAN with nothing publicly
 exposed, so the fixes are mostly local privilege escalation, reachable only from code
 already running on the node. The cost of waiting grows slowly; a `make shutdown` /
 `make startup` cycle is real work. Judge by **uptime**, not by the marker's age — every new
 kernel appends to the marker, so its mtime resets every two weeks and never looks old:
 
-- ⚪ kernel pending, `up` < 60d — one summary line (`⚪ kernel reboot pending on 3 nodes,
-  up 16d`); batch it into the next planned rack maintenance.
+- ⚪ kernel pending, `up` < 60d — not reported; it rides the next planned rack
+  maintenance.
 - 🟡 kernel pending, `up` ≥ 60d — about four kernel releases of fixes not running; propose
   scheduling the cycle.
 
@@ -219,6 +269,10 @@ node in place.
   (`kubectl get pods -A -o json | jq`). Old restart counts all tracing to one past
   timestamp = a prior planned reboot, **not** churn — say so rather than alarming. Note
   the `reason`: an **OOMKilled** terminated-state feeds §3.
+- **`exit=143` with `failed liveness probe` events** on a node at full CPU is starvation,
+  not a crash. Containers without a CPU request (metallb, most of longhorn-system) lose
+  their CPU share first, so a 1s probe times out there while everything else stays up.
+  Match the restart hours to that node's CPU before suspecting the app.
 - **Pods much younger than their node** mean something deployed recently. A fresh
   ReplicaSet hash plus a fresh image pull across `cert-manager`/`argocd`/`monitoring` is
   an **Ansible or Helm run in flight**, not a fault — and every app it touched will show
@@ -226,8 +280,13 @@ node in place.
   cluster-wide incident:
   `kubectl get pods -A --sort-by=.metadata.creationTimestamp | tail -20`.
 
-**Silent failures** — `Running` with `0 restarts` is not proof of health. Three modes here
-present as a perfectly green pod (a wedged NFS mount is a fourth, caught in §1):
+**Open monitoring gap** — `PodCrashLooping` needs a `CrashLoopBackOff` wait, so a container
+killed by its probe a dozen times an hour never alerts. Proposed, not applied:
+`ContainerRestartChurn`, `increase(kube_pod_container_status_restarts_total[1h]) > 3` for
+15m, warning.
+
+**Silent failures** — `Running` with `0 restarts` is not proof of health. These modes
+present as a perfectly green pod (so does a wedged NFS mount, caught in §1):
 
 - ***arr s6 self-restart bind loop*** — the in-app Restart button orphans the process and
   s6 respawns a doomed instance every ~4.5 s **forever**. Pod stays `1/1 Running`,
@@ -250,12 +309,39 @@ present as a perfectly green pod (a wedged NFS mount is a fourth, caught in §1)
   and `cleanup-stale-lock` are **native sidecars** (initContainers with
   `restartPolicy: Always`): `kubectl exec -c <name>` reaches them, anything reading
   `.spec.containers[]` does not (§3).
-- **Shared-uplink bounce** — a restart burst inside one minute across *unrelated*
-  namespaces, with `NodeNotReady` for most of the cluster, is the nodes losing the network,
-  not apps failing. They don't reboot, so uptime and the reboot marker read normal;
-  `ssh <node> 'sudo dmesg -T | grep -i "link is"'` and UDB Homelab's uptime confirm it. It
-  cuts every Longhorn replica mid-write — check §5's `AutoSalvaged` events and confirm the
-  volumes came back before closing it.
+- **`article-check` failing** (`sabnzbd`) — the sidecar stays Ready while running nothing.
+  `ArticleCheckFailing` covers it. On `computed checksum did NOT match` the upstream script
+  changed: the user reviews it and updates `script-sha256` in
+  `k3s/apps/media/sabnzbd/values.sops.yaml`, which applies without a restart.
+- **Shared-uplink bounce** — every node losing link at the same second is the shared
+  switch port dropping, not apps failing. They don't reboot, so uptime and the reboot marker
+  read normal. A bounce shorter than the node-monitor grace period leaves no `NodeNotReady`
+  and often no restart burst, so detect it from carrier counts, not from symptoms:
+
+  ```
+  PQ 'increase(node_network_carrier_changes_total{device=~"en.*|eth.*"}[3d])' \
+    | jq -r '.data.result[]|"\(.metric.instance)\t\(.metric.device)\t\(.value[1]|tonumber|floor)"'
+  ```
+
+  (substitute the run's window for `3d`.) Equal non-zero counts across hosts = a shared
+  bounce; place each episode with `ssh <node> 'sudo journalctl -k --since -14d | grep -i
+  "link is down"'`. It cuts Longhorn replicas mid-write — longhorn-manager relays the engine's
+  `Error reading from wire` as a burst of `printInstanceLogs` warnings — so check §5's
+  `AutoSalvaged` events and confirm the volumes came back. Bounces happen occasionally and
+  are dropped from the report when everything came back; only lasting damage (a volume
+  still degraded, a pod not ready, a port-forward lost) is an item.
+- **Gateway or switch restart** — the nodes reach the network through a wireless bridge, so
+  their carrier counts stay at 0 and nothing in k8s records it. Uptime Kuma's `Failing:`
+  lines time it to the minute, and the uptimes name the device:
+
+  ```
+  kubectl logs -n dashboard deploy/uptime-kuma --all-containers --since="$W" --timestamps | grep Failing
+  ssh UGCMax 'uptime; tail -3 /var/log/reboot-time.log'
+  ```
+
+  The switch's and APs' uptimes come from `unifi_list_devices`. When the user asks about a
+  blip, run this over at least 3h even if `W` is shorter: a restart just before the window
+  is the likeliest answer. End-state rules are the same as for a bounce.
 
 ## 3. Resource right-sizing (requests/limits balance)
 
@@ -267,8 +353,7 @@ for n in $(kubectl get nodes -o name | cut -d/ -f2); do echo -n "$n: "; \
   kubectl describe node "$n" | awk '/Allocated resources/,/Events/' | grep -E "^  (cpu|memory)" | tr '\n' ' '; echo; done
 ```
 
-Report a **per-node allocation table** (`Status | Node | RAM | Requests | Limits % |
-Verdict`). Requests are the scheduler's contract and must stay under 100%. Limits
+Read the **per-node allocation** (requests and limits as % of RAM). Requests are the scheduler's contract and must stay under 100%. Limits
 routinely exceed 100% — normal overcommit — but the *ratio* is the blast radius: node-02
 runs deep in RAM overcommit, and a handful of containers peaking together will OOM
 something. Read the live number before proposing any limit increase, and on a node already
@@ -289,8 +374,7 @@ alone drops every native sidecar — and `kubectl top --containers` omits them a
 the join will not list them. Their usage is visible only through the Prometheus queries
 below; check sidecar throttling there.
 
-Surface only containers worth attention (don't dump all ~60), as
-`Status | ns/pod/container | CPU use/req | Mem use/req/lim | mem %R | mem %L | Verdict`:
+Pick out the containers worth attention (not all ~60):
 
 - 🔴 **Memory near limit** — `mem %L ≥ 90%`, or any **OOMKilled** history (§2, and
   `PodOOMKilled` in §0) → **raise the mem limit**. OOMKilled is definitive; a high
@@ -308,7 +392,7 @@ Surface only containers worth attention (don't dump all ~60), as
   (not a batch/burst job) → nudge the CPU request up.
 - 🟡 **Over-provisioned (waste)** — `mem %R < 20%` **and** `cpu %R < 10%` on a steady
   service: it hoards schedulable capacity (esp. CPU — a 500m request idling at 5m). An
-  optimization, not a fault; list it, don't count it against warning-free.
+  optimization, not a fault — not an Output item.
 - ⚪ **No requests/limits set** — note a missing mem request (unbounded scheduling) or mem
   limit (can starve neighbours); tiny sidecars may be intentionally unset — judge.
 
@@ -335,8 +419,8 @@ fill whatever limit it is given without ever being at risk — the kernel reclai
 cache instead of OOMing. Cross-check RSS, the part that cannot be reclaimed:
 `PQ 'max_over_time(container_memory_rss{container="main",pod=~"<pod>.*"}[7d])/1024/1024'`.
 A large working-set/RSS gap is page cache, not pressure — 🟢, no limit change. `qbt-se/main`
-is the standing example: working set near its 8Gi limit, RSS around 1Gi, so the working
-set alone produces a false 🔴 every run.
+is the standing example: its working set can climb to its limit while RSS stays a fraction
+of it, so the working set alone produces a false 🔴.
 
 **CPU**: `request ≈ steady`; the **limit** comes from the throttle ratio, not any peak.
 Raise it until throttling stops mattering — a CPU limit is a burst ceiling, and
@@ -358,12 +442,14 @@ comparable across containers. Above ~15% is real. Two traps:
 - **A container younger than the window reads as throttled.** A `[6h]` rate over a pod two
   minutes old is almost all its own startup and ranks at 20–25% with nothing wrong. Check
   pod age (§2) before believing a top-`k` entry, and use `PQR` on that one container to
-  confirm a steady pattern rather than a single spike.
+  confirm a steady pattern rather than a single spike. A mostly idle container (a sidecar,
+  a small web UI) counts so few CFS periods that its startup burst dominates the ratio for
+  hours: if CPU use is a few millicores, read `cpu.stat` in the container's cgroup on the
+  node twice a few seconds apart — `nr_throttled` not growing means the ratio is history.
 
-Quote **snapshot _and_ history** so the gap is visible (a container idling at 200 Mi that
-peaked at 8 Gi is not over-provisioned), and name the exact `values.yaml` and number.
-Carry 🔴 near-limit and 🟡 under-request into §8 as 🔧 fixable; keep over-provisioning as
-a separate optimization note.
+Judge on **snapshot _and_ history** (a container idling at 200 Mi that peaked at 8 Gi is
+not over-provisioned). 🔴 near-limit and 🟡 under-request are fixed under the gate below;
+an applied fix is listed under Output section 4, an unapplied one there as a proposal.
 
 ### Applying the sizing changes
 
@@ -387,13 +473,33 @@ diff instead of tangling with work in progress. What may be applied is narrow:
 - **Never on a node already deep in limit overcommit** without saying so — raise the
   request there and flag the limit increase for the user to decide.
 
-Then put `git -C <repo> diff` in the report and stop: Argo syncs from the repo, the user
-reviews and commits. An applied edit is still a *proposal*, one already written down.
+Then stop: Argo syncs from the repo, the user reviews `git diff` and commits. An applied
+edit is still a *proposal*, one already written down.
 
 ## 4. ArgoCD
 
 `kubectl get applications -n argocd` with sync + health columns; flag anything
 not `Synced` + `Healthy`.
+
+**Ansible-layer drift** — k3s and the Helm releases installed by `ansible/k3s/*.yaml`
+(argocd, cert-manager, longhorn, metallb, ingress-nginx) are not Argo-managed: a merged
+Renovate bump changes git and nothing else until the playbook runs. Any line printed is a
+version in git that is not live; grep it back to its playbook and report the run as 🟡:
+
+```
+comm -23 <(grep -hoE -- '--version v?[0-9][0-9.]*' ansible/k3s/*.yaml | awk '{print $(2)}' | sort -u) \
+         <(helm list -A -o json | jq -r '.[].chart' | grep -oE 'v?[0-9][0-9.]*$' | sort -u)
+want=$(sed -nE 's/^k3s_version: "(.*)"/\1/p' ansible/group_vars/all/k3s.yml)
+kubectl get nodes -o json | jq -r --arg w "$want" '.items[]|select(.status.nodeInfo.kubeletVersion!=$w)|"\(.metadata.name)\t\(.status.nodeInfo.kubeletVersion) (git: \($w))"'
+```
+
+A release that is not `deployed` is a failed upgrade. That includes the HelmCharts k3s
+packages itself (`kube-system`), whose klipper-helm job retries every few seconds and never
+alerts. Any line is 🟡; `helm history -n <ns> <name>` gives the error:
+
+```
+helm list -A -o json | jq -r '.[]|select(.status!="deployed")|"\(.namespace)/\(.name)\t\(.chart)\t\(.status)"'
+```
 
 ## 5. Longhorn (treat as critical — history of unclean-shutdown DB corruption)
 
@@ -481,8 +587,7 @@ count and the diff; do not re-fetch per day:
 
 ```
 B=$(kubectl get backups.longhorn.io -n longhorn-system -o json \
-  | jq -r '.items[]|select(.status.state=="Completed")|"\(.status.snapshotCreatedAt)\t\(.status.volumeName)"' \
-  | while read -r ts vol; do echo "$(date -d "$ts" +%F) $vol"; done | sort -u)
+  | jq -r '.items[]|select(.status.state=="Completed")|"\(.status.snapshotCreatedAt|fromdateiso8601|strflocaltime("%F")) \(.status.volumeName)"' | sort -u)
 echo "$B" | awk '{print $(1)}' | uniq -c | tail -9      # distinct volumes per local day
 comm -23 <(echo "$B"|awk -v d="$(date -d '2 days ago' +%F)" '$(1)==d{print $(2)}') \
          <(echo "$B"|awk -v d="$(date -d yesterday  +%F)" '$(1)==d{print $(2)}')   # what a dip dropped
@@ -492,6 +597,8 @@ comm -23 <(echo "$B"|awk -v d="$(date -d '2 days ago' +%F)" '$(1)==d{print $(2)}
 unbounded list is mostly single-digit historical days that make the recent dailies
 unreadable. Map a named volume back to its PVC with
 `kubectl get volumes.longhorn.io -n longhorn-system <vol> -o jsonpath='{.status.kubernetesStatus.pvcName}'`.
+A dropped volume that returns `NotFound` was deleted with its app, so its dip is a smaller
+volume set, not a skipped backup.
 A count that *matches* its neighbour is not proof the same volumes ran — the set can change
 while the size holds, which is why the diff is a separate step.
 
@@ -528,7 +635,7 @@ target. Two messages, both retried forever:
   recurrence across separate hours is not.
 
 **Volumes on the `longhorn-no-bkp` StorageClass have no backups _by design_** — disposable
-monitoring data, deliberately excluded. Render them ⚪; flagging them as missing-backup is
+data, deliberately excluded. Render them ⚪; flagging them as missing-backup is
 a **false positive**. Enumerate rather than trusting a written list:
 
 ```
@@ -584,7 +691,7 @@ list, and returns the **count per app** that §8's Frequency column needs:
 ```
 W=$0; W=${W:-1h}
 case $W in *d) R=1d; N=${W%d};; *) R=$W; N=1;; esac
-Q='sum by (namespace, app) (count_over_time({namespace=~".+", app!="coredns"} |~ "(?i)(error|fatal|panic|warn)" != "\"error\":null" != "error=null" !~ "level=info|\"(GET|POST) |HTTP/[12]|warnings.go|is deprecated|caller=metrics.go" ['"$R"']))'
+Q='sum by (namespace, app) (count_over_time({namespace=~".+", app!="coredns"} |~ "(?i)(error|fatal|panic|warn)" != "\"error\":null" != "error=null" != "error=\"none\"" !~ "level=info| INF |\"(GET|POST) |HTTP/[12]|warnings.go|is deprecated|caller=metrics.go" ['"$R"']))'
 for i in $(seq 0 $((N-1))); do
   kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/loki/api/v1/query \
     --post-data="query=$(printf %s "$Q" | jq -sRr @uri)&time=$(date -d "$i days ago" +%s)000000000" \
@@ -597,10 +704,11 @@ store this section reads. coredns' query logging (~50k lines/h) is the bulk of w
 scan, so it is excluded at the stream selector, and a `d` window runs as sequential one-day
 slices.
 
-The `!=`/`!~` filters mirror Pass 2's exclusions. Without them, three kinds of line inflate
-the count: structured-log lines whose *success* payload contains the word (`"error":null`),
-ingress-nginx access lines whose URL contains it, and longhorn-manager's `level=info`
-relays of Warning-type k8s Events. An app then ranks near the top with nothing wrong and
+The `!=`/`!~` filters mirror Pass 2's exclusions. Without them, four kinds of line inflate
+the count: structured-log lines whose *success* payload contains the word (`"error":null`, droppedneedle's `error="none"`),
+ingress-nginx access lines whose URL contains it, longhorn-manager's `level=info`
+relays of Warning-type k8s Events, and info-level lines carrying an `error=` field
+(syncthing's ` INF ` connection-closed lines). An app then ranks near the top with nothing wrong and
 drills down to zero. Any exclusion added to Pass 2
 belongs here too, or the ranking lies.
 
@@ -630,8 +738,8 @@ Three ways this step goes wrong:
   pod) — when unsure, bucket Pass 1's query by `[1h]`, which answers *when* without a
   selector.
 
-The §8 Frequency column should read "3 311, all inside the restart minute" or "60/h,
-ongoing", never a bare total.
+Assess frequency as "3 311, all inside the restart minute" or "60/h, ongoing", never a
+bare total, and quote it that way when a log line makes the report.
 
 **Every app with a non-zero count gets triaged — including the ones whose count looks
 "normal".** A steady 60/h of the same benign line is noise worth fixing at the source (log
@@ -658,7 +766,7 @@ kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:31
   | jq -r '.data.result[].values[][1]' \
   | sed 's/\x1b\[[0-9;]*m//g' \
   | grep -iE '\b(error|fatal|panic|warn(ing)?)\b|level=(error|warn)|"level":"(error|warn|fatal)"|(^|[[:space:]])E[0-9]{4}[[:space:]]|\[(error|crit)\]' \
-  | grep -ivE '"error":null|error=null|level=info|caller=metrics\.go|warnings\.go|is deprecated|"GET |"POST |HTTP/[12]' \
+  | grep -ivE '"error":null|error=null|error="none"|level=info| INF |caller=metrics\.go|warnings\.go|is deprecated|"GET |"POST |HTTP/[12]' \
   | sed -E 's/[0-9]{4}-[0-9-]*T?[0-9:.]*Z?//g; s/\b[EWIF][0-9]{4} [0-9:.]+ +[0-9]+\b//g; s/[0-9]{2}:[0-9]{2}:[0-9]{2}//g; s/[0-9]+/N/g' \
   | cut -c1-180 | sort | uniq -c | sort -rn | head -10
 ```
@@ -692,7 +800,8 @@ for h in pihole-01 pihole-02; do echo "### $h"; ssh -o ConnectTimeout=5 "$h" '
   ip -6 addr show eth0 | grep -q 1c35::53 && v6=MASTER || v6=backup
   echo "vip_v4=$v4 vip_v6=$v6"
   dig +short +time=2 +tries=1 @127.0.0.1 pi.hole >/dev/null 2>&1 && echo "FTL_answering=yes" || echo "FTL_answering=NO"
-  echo "nebula-sync=$(systemctl is-active nebula-sync 2>/dev/null)"'; echo; done
+  echo "nebula-sync=$(systemctl is-active nebula-sync 2>/dev/null)"
+  test -e /var/run/reboot-required && echo "reboot_required_since=$(stat -c %y /var/run/reboot-required | cut -c1-10)" || echo "reboot_required=none"'; echo; done
 ```
 
 Healthy = exactly one node holds each VIP, both FTL answering, `nebula-sync` active on
@@ -708,10 +817,16 @@ pihole-01 only (inactive/not-found on pihole-02 is correct). Flag (carry to §8)
   together).
 - 🟡 **nebula-sync** not `active` on pihole-01, or its last run failed
   (`journalctl -u nebula-sync -n 20`): replica config drifts.
+- 🟡 **Auto-reboot not happening** — unlike the k3s nodes, the Pis reboot themselves after
+  updates, in the staggered `unattended_reboot_time` slots
+  (`ansible/host_vars/pihole-0*.yml`), logged-in sessions included. A
+  `reboot_required_since` older than two days means the slot passed without a reboot: read
+  `/var/log/unattended-upgrades/unattended-upgrades.log` and
+  `apt-config dump | grep Automatic-Reboot` there. A newer one clears in the next slot.
 
-## 8. Warnings sweep & assessment (the headline section)
+## 8. Warnings sweep & assessment
 
-Aim: warning-free. Aggregate **every** warning — §0's firing alerts plus the ones that
+Aggregate **every** warning — §0's firing alerts plus the ones that
 fired and cleared, the k8s warning events **bounded to the window**, §6's log lines **with
 counts**, §1's threshold breaches, §2's silent failures, §3's near-limit / under-request
 rows, §7's Pi-hole breaches — then assess each one.
@@ -736,15 +851,15 @@ kubectl get events -A --field-selector type=Warning -o json | jq -r --arg t "$(d
   | "\($last)\t\(.reason)\t\(.involvedObject.namespace)/\(.involvedObject.name)\t\(.count // .series.count // 1)x\tsince=\($first)\t\(.message[0:100])"' | sort
 ```
 
-(substitute the run's window for `12 hours ago`.) Present `Source | Warning | Frequency |
-Assessment`, where Assessment is **🔧 fixable** (give the concrete GitOps fix), **✅ accept**
-(known-benign; say why), or **⚪ standing** (already accepted with an exit trigger — one
-summary line, not a row).
+(substitute the run's window for `12 hours ago`.) Assess each warning as **🔧 fixable**
+(with the concrete GitOps fix), **✅ accept** (known-benign, or a transient that left
+nothing degraded), or **⚪ standing** (already accepted with an exit trigger). 🔧 items go to
+Output section 2 (broken or breaking) or 3 (noise and warnings); ✅ and ⚪ never appear.
 
-Fill **Frequency** from §6's counts, not impressions — "60/h" and "1 in the window" get
-different verdicts. **High-volume benign noise is itself a 🔧 finding**: propose the
-log-level or config change that quiets it rather than growing the accept-list forever. A
-line earns ✅ accept only when it is both benign *and* unfixable upstream.
+Judge **frequency** from §6's counts, not impressions — "60/h" and "1 in the window" get
+different verdicts. **High-volume benign noise with a ready fix** (a log level, a config
+key the app complains about) goes to Output section 3; noise without a fix
+goes on the benign list below so the next run doesn't re-derive it.
 
 ### Known-benign — drop these before reporting
 
@@ -758,14 +873,25 @@ line earns ✅ accept only when it is both benign *and* unfixable upstream.
 - loki query-stats (`caller=metrics.go`, `level=info`) and coredns `[INFO]`/`[WARNING]`
   query logs — telemetry, not faults. coredns query logging is deliberately on, which is
   why Pass 1 excludes it at the selector.
-- `loki-canary` `tail max duration limit exceeded` — canary recycling its tail.
+- `loki-canary` `tail max duration limit exceeded` — canary recycling its tail. Loki logs
+  the same recycle from its side as `Error from iterator` … `reached tail max duration
+  limit` and `Error receiving response from grpc tail client` … `context canceled`, ~70/day
+  each.
 - loki `could not determine query overlaps on tsdb vs non-tsdb schemas` with `start` and
   `end` under a second apart on a quarter-hour — loki-canary's once-a-minute spot-check
   queries of its own entries, a steady ~2/min that ranks loki near the top of Pass 1.
 - **droppedneedle** `slskd file not locatable on the downloads mount` — logged every poll
   while a slskd transfer for that file is still in flight or failing; it names the file
   slskd's own log shows retrying. The real harm in that area is orphans under
-  `/media/dl/music`, which make slskd write `_<ticks>` renames, not this line.
+  `/media/dl/music`, which make slskd write `_<ticks>` renames, not this line. Benign only
+  while the `basename=` set changes: the same basenames every poll for more than a day are
+  transfers slskd will never finish, which go to Output section 3 (clear them in slskd's
+  Downloads).
+- loki `backgroundCache writeBackLoop Cache.Store fail` … `SERVER_ERROR out of memory
+  storing object` / `circuit breaker is open` — the chunks cache refusing an object during a
+  burst of large queries (this check's own sweeps, a shared-uplink bounce's replay). A cache
+  miss, not lost data; flag it only if it runs outside such bursts. `unable to get stream
+  rates from ingester` … `DeadlineExceeded` comes from the same bursts.
 - k8s API deprecation `Warning:` lines from longhorn-manager/controllers — upstream
   chatter. Covers `v1 Endpoints is deprecated` and the high-volume
   `metadata.finalizers: prefer a domain-qualified finalizer name` alike.
@@ -792,10 +918,28 @@ line earns ✅ accept only when it is both benign *and* unfixable upstream.
   is not open` / `io error … -14` — the engine frontend dropping in-flight I/O as a volume
   detaches. Benign when it lands in the minute a pod using that node's volume was
   replaced (Renovate rollouts, ~07:00 local); outside a pod move it is a replica fault.
+- instance-manager `Trying reading mount point /var/lib/longhorn-backupstore-mounts/… to
+  make sure it is healthy` — Longhorn's routine probe of the NFS backup target before each
+  backup, logged at warning level, so it tracks the backup schedule (~100/day). A
+  probe that *fails* shows up as a backup `Error` CR in §5.
+- **WAN outage signature** — every VPN gluetun logging `restarting VPN because it failed to
+  pass the healthcheck` … `lookup <host>: i/o timeout` in the same minute, alongside
+  argocd-repo-server `failed to list refs` and pulsarr RSS failures, with node links and
+  in-cluster traffic fine. The gateway confirms it if needed (`ssh UGCMax 'grep
+  "^<date>T<HH:MM>" /var/log/daemon.log*'`: repeated `udhcpc: sending renew` on the WAN
+  interface with no reply). The ISP side is out of reach; the gluetun container restarts it
+  leaves (`Completed`, exit 0) are not churn.
+- loki `failed mapping AST` … `context canceled` whose `query=` is one of this check's own
+  §6 drill-downs — the check's sharded queries being cut off; it tracks health-check runs.
+- romm `SyntaxWarning: "\*" is an invalid escape sequence` from its bundled `mariadb`
+  package — an upstream Python warning with no fix on our side.
 - kubelet `FreeDiskSpaceFailed` (`Failed to free sufficient space by deleting unused
   images`) during an image-pull wave — image GC lands just above its 80% low threshold
   because the rest is in-use images. Benign while `/` holds its 14-day band (§1's
   `NodeRootDiskFillingUp` catches a real trend).
+- radarr/sonarr `Couldn't add release` … `Invalid NZB: Contains indexer error` … `NZB file
+  not found` — the indexer took that NZB down but its RSS feed still lists it, so every RSS
+  sync re-offers it until it leaves the feed. Nothing on our side can stop it.
 - **qui** orphan-scan `failed` on `qbt-br` — cosmetic: qui has no `/local` mount and br
   always has active downloads, and qui marks any run with walk errors and zero orphans as
   failed. Not fixable via Ignore Paths; never mount `/local` into qui.
@@ -804,13 +948,38 @@ line earns ✅ accept only when it is both benign *and* unfixable upstream.
   latency trips it; the 120-min full reconciliation is a separate path and always succeeds,
   so nothing is missed. Timeout and severity are hardcoded upstream. Escalate only if full
   reconciliation also starts failing.
+- **slskd** `Error resolving search response` / `Failed to resolve search response` … `The
+  wait timed out after 5000 milliseconds`, with `GetUserEndPointInternalAsync` in the stack
+  — the Soulseek server answering peer-address lookups slowly while slskd replies to *other
+  users'* searches. It arrives in server-side bursts (thousands in one hour, single digits
+  on quiet days) and has no setting. Escalate only if DroppedNeedle's own searches or
+  downloads fail in the same hours.
+- **pulsarr** `Skipped items due to missing required IDs` and `Friend baseline response
+  missing ETag header`, once each per 2 h full reconciliation — Plex returning watchlist
+  items without IDs and responses without an ETag; upstream, no setting.
+- searcharr `Error occurred: Bad Gateway`, a few a day — Telegram's bot API; the next poll
+  succeeds.
+- searxng, once per start: `"/etc/searxng" directory is not owned by`, `missing config file:
+  /etc/searxng/limiter.toml`, the 32-thread notice (`GRANIAN_BLOCKING_THREADS` is
+  deliberate) and `X-Forwarded-For nor X-Real-IP header is set`.
+- argocd-application-controller `DiffFromCache: cannot get managed resources for app <x>:
+  cache: key is missing` — once an hour per `ServerSideApply=true` app, as its app-state
+  cache entry expires.
+- longhorn-manager `Sync backup status canceled` … `context canceled` — one per volume
+  backup as its monitor stops on completion; tracks the backup schedule. So do `Failed to
+  sync Longhorn snapshot`/`backup` lines ending in `the object has been modified`.
+- prowlarr `Invalid Release` … `No categories provided` — the indexer publishes releases
+  without a category and Prowlarr drops them; indexer-side.
 - **Startup churn in the minute after a restart** — a node reboot *or* a control-plane
   component redeploy (an Ansible/Helm run reinstalling cert-manager or argocd reproduces it
   identically). Always the same set: cert-manager `ACME client for issuer not initialised`,
   longhorn-manager `mismatching disks`, the CSI sidecars' `dial unix /csi/csi.sock:
   connect: connection refused`, promtail readiness-probe timeouts and `final error sending
   batch` … `entry too far behind` (it re-sends days-old entries Loki already holds), qui
-  `instance is in backoff period` — each a controller reconciling ahead of its dependency, all
+  `instance is in backoff period`, and single-instance Loki's `Failed to resolve
+  loki-memberlist`, `Failed to watch` … `apiserver not ready` from every controller when k3s
+  itself restarts, `failed to fast-join the memberlist cluster` and `empty ring` while it
+  finds no peers — each a controller reconciling ahead of its dependency, all
   self-clearing. **Accepted only when confined to the restart window**: establish that with
   §6's currency check, and confirm the end state with `kubectl get clusterissuer` +
   `kubectl get certificates -A` (all `Ready=True`) and `kubectl get nodes.longhorn.io -n
@@ -820,28 +989,19 @@ line earns ✅ accept only when it is both benign *and* unfixable upstream.
 ### Standing accepted conditions
 
 **Real** conditions knowingly accepted for now, each with an explicit trigger that ends the
-acceptance. One summary line, not a fresh finding — but evaluate every re-open trigger
-every run, and if one fires the row becomes a 🔴 finding.
+acceptance. They are left out of the report, but every re-open trigger is evaluated every
+run, and if one fires the row becomes a 🔴 item.
 
-| Since      | Condition                                              | Why accepted                                                                                     | Re-open when                                                                                                                                      |
-| ---------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-08-19 | `DiskTemperatureHigh` firing on DAS drives `sda`/`sdb` | Enclosure airflow is at its practical limit; a lower steady temperature needs a physical rebuild | `DiskTemperatureCritical` (>60 °C) fires · `DasDiskLatencyImbalance` fires · any reallocated/pending sector appears · steady state exceeds ~58 °C |
+| Since      | Condition                                                                                      | Why accepted                                                | Re-open when                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| 2026-08-19 | DAS drives `sda`/`sdb` run hot: `DiskTemperatureHigh`/`Critical` and `DasDiskLatencyImbalance` | Known; ignored until the user's enclosure airflow fix lands | Any reallocated or pending sector on `sda`/`sdb` (RAID 0, no backup) |
 
-Baseline as of **2026-09-11**: steady **53/54 °C** (sda/sdb), 7d max **58/59 °C**, zero
-reallocated and pending sectors. The alert is a 1 h average above **58 °C**, so peaks clip
-it for an hour or two at a time and it reads clear on most runs — judge it from §0's alert
-*history*, not the instant vector, or the row looks retired when it is not. Quote current
-numbers against this baseline (an accepted condition still gets measured) and treat a
-further rise in the **peaks** as `DiskTemperatureCritical` arriving, since sdb's 7d max is
-within 1 °C of it.
-
-The row stays despite the quiet alert: the drives run 13–15 °C above Toshiba's 40 °C
-recommendation and the margin comes from ambient cooling, not a fix. **Retire it only after
-a full warm-week holds under 58 °C.** The alert threshold is deliberately the same 58 °C as
-the re-open trigger, so the two say one thing.
+Baseline at acceptance (2026-11-22): steady 52/54 °C (sda/sdb), 7d peaks 60/61 °C under a
+sustained transfer, zero reallocated and pending sectors. Once the airflow fix lands,
+re-measure a warm week against this baseline and retire the row.
 
 Adding a row here needs both the re-open trigger and the baseline, or it is not an
-acceptance but a blind spot. Permanent by-design exemptions (`/mnt/r0` full, k3s-server's
+acceptance but a blind spot. Permanent by-design exemptions (`/mnt/r0` usage, k3s-server's
 phantom load) belong inline as ⚪ in their own section — this table is only for conditions
 meant to end.
 
@@ -850,39 +1010,78 @@ Surface anything that survives this filter (repeated `x509`/auth failures, OOMKi
 
 ## Output
 
-Use 🟢 / 🟡 / 🔴 everywhere state is reported, ⚪ for by-design rows exempt from their
-threshold, ⚠️ inline when calling out a warning in prose.
+Four sections, always in this order and always present (an empty one reads `None.`). Every
+entry carries an ID — section number plus letter (`1a`, `2b`, `3c`) — so the user can refer
+to it. IDs hold within one report only; this check keeps no state between runs.
 
-1. One-line **verdict** (🟢 healthy / 🟡 N warnings / 🔴 issues) — never 🟢 while an
-   unassessed §0 alert is firing. Standing conditions ride the same line:
-   `🟢 healthy — 1 standing (DAS temps 53/54 °C)`.
-2. **Alerts** from §0: firing now (name, target, severity), then a short separate list of
-   what fired and cleared since the last run, standing ones grouped and labelled ⚪.
-3. §1's two **node tables**, each row led by its Status column, plus §3's **per-node
-   allocation table**.
-4. Short **per-area** lines (pods / ArgoCD / Longhorn), each marker-prefixed.
-5. §6's **per-app log table** — every app with a non-zero count, its count, the top
-   repeated message. This is the section that catches slow rot.
-6. §3's **right-sizing table** — 🔴 near-limit and 🟡 under-request first (snapshot,
-   history, exact `values.yaml` and suggested number), then over-provisioned trims as
-   optimizations. Skip it only if nothing is off either way (say so in one line). State the
-   working-tree gate either way: the `git diff` of what was applied, or which paths were
-   dirty and therefore left untouched.
-7. §8's **Warnings & assessment** table — the focus. Propose 🔧 fixables as code/commands
-   and **don't apply them to the cluster**; the only exceptions are the repo-only writes
-   named in the preamble.
-8. **Skill feedback** — below.
+### 1. Summary
 
-If everything is green, say so plainly — don't invent work.
+One table, the same rows in the same order every run so runs compare at a glance:
+`ID | Area | Status | See`. **Status** is 🟢 healthy / 🟡 warning / 🔴 broken / ⚪ accepted
+or by-design. **See** is empty when 🟢, otherwise the item it points to (`→ 2a`, `→ 3b`) or
+`standing` for ⚪. No descriptions. Rows:
 
-## Skill feedback (close every run with this)
+| Area              | Section | Status comes from                                                                           |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------- |
+| Alerts            | §0      | firing alerts and scrape health                                                             |
+| Nodes             | §1, §2  | Ready, pressure, CPU/mem/PSI/iowait, D-state, failed units, AppArmor, node DNS, pause image |
+| Disk space        | §1      | every mount except `/mnt/r0`                                                                |
+| NFS mounts        | §1      | `/mnt/nas/media` alive, no wedge                                                            |
+| DAS drives        | §8      | standing row — ⚪ until its re-open trigger fires                                            |
+| Pods              | §2      | not Running, not ready, restarts, silent failures                                           |
+| VPN port-forwards | §2      | gluetun forwarded port = qBittorrent listen port                                            |
+| Resources         | §3      | near-limit, under-requested, OOM kills                                                      |
+| ArgoCD            | §4      | every app Synced + Healthy                                                                  |
+| Longhorn volumes  | §5      | state, robustness, fsck, stuck expansion                                                    |
+| Backups           | §5      | schedules complete, backup age, daily gaps                                                  |
+| Pi-hole DNS       | §7      | VIPs, FTL answering, nebula-sync                                                            |
+| Logs              | §6      | 🟢 quiet · 🟡 cleanable warnings in section 3 · 🔴 a fault that is in section 2                |
 
-Close with what this run taught the check itself: a false positive to accept-list, a manual
-command the sweep should have run, a miss a section should have caught, a threshold that
-deserves a Prometheus rule. "Nothing to change" is valid; an empty section every run is
-not. **Apply the edit under §3's gate** — clean tree at the start of the run → edit this
-file and show the `git diff`; dirty → propose the diff and change nothing. A finding left
-as a proposal is one the next run re-derives.
+Transients that self-healed with nothing left degraded (network blips, WAN outages, restart
+bursts, alerts that fired and cleared) leave their row 🟢 and appear nowhere else. Check the
+end state (pods ready, volumes healthy, port-forwards matched, backups current) before
+calling one self-healed; if it left damage, the damage is the item.
+
+### 2. Needs attention
+
+What is broken now or will break without action: a service down or degraded, data at
+risk (a volume degraded, a backup gap, fsck failure), DNS down, a firing alert that isn't
+standing, a trend crossing a threshold within about a week. Each entry `2a`, `2b`, … leads
+with 🔴/🟡 and a bold one-line title, then a few lines: what is wrong and since when, the
+impact or deadline with the number that shows it, and the fix as an exact file change or
+command (never applied to the cluster). Worst first.
+
+### 3. Outstanding warnings
+
+Log noise and warnings that can be stopped at the source — anything §6/§8 found with a
+feasible fix. Unfixable benign lines go on §8's known-benign list instead, never here. One
+table, highest frequency first:
+`ID | Service | Warning | Frequency | Effort | Fix`, where Frequency is a rate ("60/h",
+"1/start") and Fix is the file and change. **Effort** (1–10) uses fixed anchors:
+
+| Effort | Means                                                         |
+| ------ | ------------------------------------------------------------- |
+| 1–2    | one-line `values.yaml` or Argo-synced config edit             |
+| 3–4    | a few edits or an app setting changed in its UI               |
+| 5–6    | an Ansible playbook run, or a change needing a rollout window |
+| 7–8    | a new component, or an upstream issue/PR                      |
+| 9–10   | hardware or physical work                                     |
+
+### 4. Changes made
+
+One line per change this run wrote to the repo, in words: "raised loki-sc-rules memory
+request 80→96Mi", "skill: accept-listed X". No diffs — the user reads `git diff`. When the
+tree was dirty, list the proposals here as `Proposed (not applied, tree dirty): …`, also in
+words.
+
+## Skill feedback (every run)
+
+Before reporting, work out what this run taught the check itself: a false positive to
+accept-list, a manual command the sweep should have run, a miss a section should have
+caught, a threshold that deserves a Prometheus rule. "Nothing to change" is valid; not
+looking is not. **Apply the edit under §3's gate** — clean tree at the start of the run →
+edit this file; dirty → propose the diff and change nothing. A finding left as a proposal
+is one the next run re-derives. In the report it is a line in Output section 4.
 
 **Most findings do not belong in this file.** Write here only what **changes how a future
 run behaves**: a check it would otherwise not run, a false positive it would otherwise
@@ -926,17 +1125,17 @@ fix:
 - **Ambiguity** — a threshold with no unit, a verdict with no owning section, an instruction
   whose subject is unclear on a cold read.
 
-Report what the sweep changed, and say **"swept, nothing to tidy"** when it found nothing —
-silence is indistinguishable from not looking.
+What the sweep changed is a line in Output section 4; a sweep that changed nothing is not
+mentioned.
 
 **Repetition is itself a finding.** This file is the check's only memory:
 
 - A warning assessed **✅ accept for the same reason more than twice** → promote it to a
   standing accepted condition (with a re-open trigger) or to the benign-lines list.
-- A **🔧 fixable that keeps reappearing unfixed** → say how many runs it has survived and
-  treat that as escalation, not a fresh finding. Either it is harder than it looked (write
+- A **🔧 fixable that keeps reappearing unfixed** → note in the item how many runs it has
+  survived, as escalation rather than a fresh finding. Either it is harder than it looked (write
   down why) or it deserves an alert rule so it stops depending on this check.
-- A standing condition whose **numbers drifted** past its baseline → re-open it, even if its
-  alert is one already being accepted.
+- A standing condition whose **numbers drifted** past its baseline → re-open it, unless its
+  row names its own re-open trigger instead.
 - Something that fires **every run and is always fine** → the threshold is wrong, not the
   cluster. Propose the corrected threshold, here or in `prometheus/values.yaml`.

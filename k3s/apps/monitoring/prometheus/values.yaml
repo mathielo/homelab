@@ -150,6 +150,16 @@ prometheus:
               annotations:
                 summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is in CrashLoopBackOff"
 
+            # A pod stuck in CreateContainerConfigError re-pulls its image every
+            # 5 min under imageMaximumGCAge (kubernetes#132403).
+            - alert: PodStuckWaiting
+              expr: kube_pod_container_status_waiting_reason{reason=~"CreateContainerConfigError|CreateContainerError|ErrImagePull|ImagePullBackOff"} == 1
+              for: 10m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is stuck in {{ $labels.reason }}"
+
             # Three pod-level paths: a restarted container, a restarted init
             # container (native sidecars like gluetun and the in-pod databases
             # are init containers), and a container that terminated without
@@ -294,7 +304,7 @@ prometheus:
         - name: storage-health
           rules:
             - alert: PVCAlmostFull
-              expr: kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.80
+              expr: max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes) > 0.80
               for: 15m
               labels:
                 severity: warning
@@ -302,7 +312,7 @@ prometheus:
                 summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} usage above 80%"
 
             - alert: PVCCritical
-              expr: kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.90
+              expr: max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes) > 0.90
               for: 5m
               labels:
                 severity: critical

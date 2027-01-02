@@ -94,7 +94,7 @@ ansible-playbook pihole/pihole.yaml
 
 This will, on **both** nodes:
 
-- Write `/etc/pihole/setupVars.conf` with the network and DNS configuration
+- Write `/etc/pihole/setupVars.conf` with the network and DNS configuration for the unattended install (only before Pi-hole is installed; on a configured node the playbook removes it, since a present `setupVars.conf` makes `pihole -up` re-run the v6 migration and rebuild `pihole.toml` from defaults)
 - Install Pi-hole (query logging enabled)
 - Set the admin password from the secrets file
 - Configure a static IPv6 address on `eth0` via NetworkManager (`::51` on pihole-01, `::52` on pihole-02) plus the `127.0.0.1,10.10.53.53` resolver pair; `::53` floats as the IPv6 VIP via keepalived
@@ -106,6 +106,10 @@ This will, on **both** nodes:
 And on **pihole-01 only** (`nebula_sync_host: true`):
 
 - Install [nebula-sync](https://github.com/lovelaze/nebula-sync) (arm64 binary + systemd unit) to replicate Pi-hole config and list definitions from pihole-01 → pihole-02 on a cron. It authenticates with the admin web password (`pihole_password` from `pihole.sops.yaml`) — no app password needed. `systemctl restart nebula-sync` triggers a sync immediately, rather than waiting for the next cron slot.
+
+And on **pihole-02 only** (`poe_plus_hat: true`):
+
+- Compile and enable [`poe-plus-fan.dts`](pihole/files/poe-plus-fan.dts), a device tree overlay that sets the PoE+ HAT's fan curve: 20% from 50 °C, 25% from 65 °C, 50% from 70 °C, 100% from 75 °C. Changing it reboots the node.
 
 The admin panel is available at `http://10.10.53.53/admin` (VIP) after installation, or directly per node at `.51`/`.52`.
 
@@ -142,7 +146,7 @@ The script handles a circular DNS dependency: Tailscale manages `/etc/resolv.con
 
 The script:
 
-1. Verifies Unbound is healthy
+1. Refuses to run while `/etc/pihole/setupVars.conf` exists, and verifies Unbound is healthy
 2. Stops Tailscale (breaks the circular dependency)
 3. Sets a temporary DNS fallback (`9.9.9.9`)
 4. Runs `pihole -up`

@@ -51,7 +51,7 @@ app-template:
         gluetun:
           image:
             repository: ghcr.io/qdm12/gluetun
-            tag: v3.41.3
+            tag: v3.41.4
           restartPolicy: Always
           securityContext:
             capabilities:
@@ -106,7 +106,7 @@ app-template:
           resources:
             requests:
               cpu: 10m
-              memory: 64Mi
+              memory: 96Mi
             limits:
               cpu: 1000m
               memory: 512Mi
@@ -125,7 +125,7 @@ app-template:
         vpn-port-healer:
           image:
             repository: curlimages/curl
-            tag: "8.23.0"
+            tag: "8.24.0"
           restartPolicy: Always
           command:
             - /bin/sh

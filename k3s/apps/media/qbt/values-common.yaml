@@ -67,7 +67,7 @@ app-template:
         gluetun:
           image:
             repository: ghcr.io/qdm12/gluetun
-            tag: v3.41.3
+            tag: v3.41.4
           restartPolicy: Always
           securityContext:
             capabilities:
@@ -118,7 +118,7 @@ app-template:
           resources:
             requests:
               cpu: 10m
-              memory: 64Mi
+              memory: 96Mi
             limits:
               cpu: 2000m
               memory: 1Gi
@@ -128,7 +128,7 @@ app-template:
         vpn-port-healer:
           image:
             repository: curlimages/curl
-            tag: "8.23.0"
+            tag: "8.24.0"
           restartPolicy: Always
           command:
             - /bin/sh
@@ -145,13 +145,17 @@ app-template:
         main:
           image:
             repository: ghcr.io/hotio/qbittorrent
-            tag: release-5.2.4
+            tag: release-5.3.2
           env:
             PUID: "1000"
             PGID: "1000"
             UMASK: "002"
             TZ: Europe/Stockholm
             WEBUI_PORTS: "8080/tcp"
+            # The image ships libtorrent 1.2 and 2.x builds and defaults to 2.x. The
+            # disk cache tuning in scripts/qbt/prefs.yaml (disk_cache, disk_cache_ttl,
+            # coalesce reads/writes) only exists in 1.2.
+            LIBTORRENT: v1
           # /.r0-mounted is the DAS strict-mount marker (see persistence.r0-mount-check).
           # Test passes only while the DAS is live; on disconnect the probe trips and
           # the pod is killed → restart fails the strict File hostPath check →
@@ -233,7 +237,11 @@ app-template:
           # restarting the tunnel IN-PROCESS via gluetun's control server
           CONTROL=http://127.0.0.1:8000
 
-          sleep 90   # grace: let the tunnel connect and acquire its first port
+          # As PID 1 the shell ignores SIGTERM unless trapped, and runs the trap only
+          # once the current command returns, so sleeps are backgrounded and waited on.
+          trap 'exit 0' TERM
+
+          sleep 90 & wait $!   # grace: let the tunnel connect and acquire its first port
           miss=0
           while true; do
             port=$(curl -fsS --max-time 10 "$CONTROL/v1/portforward" | sed -n 's/.*"port": *\([0-9]\+\).*/\1/p')
@@ -246,13 +254,13 @@ app-template:
               if [ "$miss" -ge 3 ]; then
                 echo "vpn-port-healer: no forwarded port — restarting VPN via control server"
                 curl -fsS --max-time 10 -X PUT -d '{"status":"stopped"}' "$CONTROL/v1/vpn/status"
-                sleep 5
+                sleep 5 & wait $!
                 curl -fsS --max-time 10 -X PUT -d '{"status":"running"}' "$CONTROL/v1/vpn/status"
                 miss=0
-                sleep 60   # let gluetun reconnect and re-acquire before re-checking
+                sleep 60 & wait $!   # let gluetun reconnect and re-acquire before re-checking
               fi
             fi
-            sleep 30
+            sleep 30 & wait $!
           done
 
   persistence:

@@ -96,7 +96,7 @@ Each step depends on the one before it.
    git clone git@github.com:mathielo/homelab.git ~/src/homelab
    ```
 
-2. **Toolchain:** `./scripts/install.sh`, then `gh auth login`. The script also links the
+2. **Toolchain:** `./scripts/install.sh`, then `gh auth login -s write:packages`. The script also links the
    SSH hosts, adds the shell additions and the `docker` group, and writes the fstab entries.
 
 3. **VLAN 50 leg:** the [playbook](#network). Run it from the **repo root**: inside

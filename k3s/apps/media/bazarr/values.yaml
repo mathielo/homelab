@@ -5,7 +5,7 @@ app-template:
         bazarr:
           image:
             repository: ghcr.io/hotio/bazarr
-            tag: release-1.6.2
+            tag: release-1.6.3
           env:
             PUID: "1000"
             PGID: "1000"
@@ -16,7 +16,7 @@ app-template:
               memory: 384Mi
             limits:
               cpu: 1000m
-              memory: 768Mi
+              memory: 1Gi
 
   service:
     bazarr:

@@ -1,16 +1,16 @@
 ---
 description: Health sweep of the UniFi network (topology drift, mesh backhaul, AP airtime, wired path, consoles/firmware, WAN, events) — never changes network config (an RF scan and a one-shot iperf3 test are the permitted device actions); may apply its own skill-feedback edits to this file
 argument-hint: "[event window, e.g. 24h, 7d — default 24h]"
-allowed-tools: mcp__plugin_unifi-network_unifi-network__unifi_execute, mcp__plugin_unifi-network_unifi-network__unifi_tool_index, mcp__plugin_unifi-network_unifi-network__unifi_batch, mcp__plugin_unifi-network_unifi-network__unifi_batch_status, mcp__plugin_unifi-protect_unifi-protect__protect_execute, mcp__plugin_unifi-protect_unifi-protect__protect_tool_index, Bash(ssh:*), Bash(kubectl get:*), Bash(kubectl exec:*), Bash(ping:*), Bash(iperf3:*), Bash(git status:*), Bash(git diff:*), Bash(jq:*), Bash(python3:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(sort:*), Bash(uniq:*), Bash(head:*), Bash(tail:*), Bash(cut:*), Bash(wc:*), Bash(for:*), Read, Edit
+allowed-tools: mcp__plugin_unifi-network_unifi-network__unifi_read, mcp__plugin_unifi-network_unifi-network__unifi_tool_index, mcp__plugin_unifi-network_unifi-network__unifi_batch, mcp__plugin_unifi-network_unifi-network__unifi_batch_status, mcp__plugin_unifi-protect_unifi-protect__protect_read, mcp__plugin_unifi-protect_unifi-protect__protect_tool_index, Bash(ssh:*), Bash(kubectl get:*), Bash(kubectl exec:*), Bash(ping:*), Bash(iperf3:*), Bash(git status:*), Bash(git diff:*), Bash(jq:*), Bash(python3:*), Bash(grep:*), Bash(sed:*), Bash(awk:*), Bash(echo:*), Bash(printf:*), Bash(date:*), Bash(sort:*), Bash(uniq:*), Bash(head:*), Bash(tail:*), Bash(cut:*), Bash(wc:*), Bash(for:*), Read, Edit
 ---
 
 Run an on-demand health check of the UniFi network and give me a structured report.
-Event scan window: `$1` (default `24h` if empty).
+Event scan window: `$0` (default `24h` if empty).
 
 **Requires both UniFi MCP servers** (`unifi-network`, `unifi-protect`). If either is not
 connected, say so and stop — SSH alone cannot answer the topology and radio questions
 this check is built on. Both run in lazy mode: reach domain tools through
-`unifi_execute` / `protect_execute`, and `unifi_tool_index` to find a name.
+`unifi_read` / `protect_read`, and `unifi_tool_index` to find a name.
 
 **The network's configuration is strictly read-only.** Per the repo's MCP Access Policy,
 no writes to UniFi through any path: no reboot/provision/adopt/upgrade/rename/locate/
@@ -47,7 +47,7 @@ change and the MAC suffix is the stable identifier**. Start here; every later se
 uses this mapping.
 
 ```
-unifi_execute unifi_list_devices {"include_details": true, "summary": true}
+unifi_read unifi_list_devices {"include_details": true, "summary": true}
 ```
 
 Take `mac`, `ip`, `name`, `status`, `uptime`, `firmware`, `upgradable`, `uplink`,
@@ -82,6 +82,8 @@ Check and report each deviation:
   incidental; an `AP_CHANGED_CHANNELS` event (§7) is how it moves on its own.
 - **Wired spine** — both APs still wired to the switch, and the switch's uplink to the
   gateway still up at 2.5 GbE. Port _numbers_ don't matter; the links being up does.
+  Read the gateway's side with `ssh UGCMax 'swconfig dev switch0 port <n> get link'`:
+  `ethtool` on its `eth0`–`eth3` reports 2500 even for ports with no link.
 - **Bridge membership** — the set of devices behind each UDB, not their port order. A
   homelab device that vanished from its bridge is a 🔴 finding.
 - **Adopted device set** — a UniFi device that appeared or disappeared.
@@ -305,7 +307,7 @@ anything.
 ## 3. AP radios and airtime
 
 ```
-unifi_execute unifi_get_device_radio {"mac_address": "<AP mac>"}   # both APs
+unifi_read unifi_get_device_radio {"mac_address": "<AP mac>"}   # both APs
 ```
 
 Per radio, record `current_channel`, `ht`, `cu_total`, `cu_self_tx`, `cu_self_rx`,
@@ -365,6 +367,9 @@ the normalised efficiency lands at the narrow band's figure** (~4.4 rather than 
 Mbit/s per %self-CU) on downstream-dominated load, whatever raw CU reads. Efficiency
 catches the collapse at any load; a CU-gap threshold only catches it at full tilt, which
 is how the 2026-09-09 run nearly missed it.
+Below ~200 Mbit/s a healthy 320 MHz link also reads ~4.6, because frames aggregate poorly.
+There, treat it as a fault only if ch36 self-CU is carrying the load or §2a shows MLO on or
+a width other than EHT320; otherwise settle it with §2e.
 
 Do **not** try to confirm the split from the mesh VAP byte counters (§2a, trap 4).
 Per-radio airtime is an independent measurement and is the one to trust.
@@ -377,7 +382,7 @@ when it is something that transmits _continuously_, such as a recording camera. 
 lever is moving that device to the other AP or the other band, not touching the mesh:
 
 ```
-unifi_execute unifi_list_clients {"filter_type": "all", "limit": 60}
+unifi_read unifi_list_clients {"filter_type": "all", "limit": 60}
 ```
 
 Read `channel`, `radio` and `signal_dbm`; cross-check the recorders against §8.
@@ -413,7 +418,7 @@ Airtime tells you a channel is busy; only a spectrum scan tells you **who is fil
 it**, and that decides whether a channel change can help at all.
 
 ```
-unifi_execute unifi_get_rf_scan_results {"ap_mac": "<AP mac>"}   # both APs
+unifi_read unifi_get_rf_scan_results {"ap_mac": "<AP mac>"}   # both APs
 ```
 
 This is **read-only and safe to run every time** — it returns the _last_ scan the AP
@@ -423,8 +428,8 @@ performed, per band, as a `spectrum_table` of `channel`, `interference` (dBm),
 **`unifi_trigger_rf_scan` is allowed**, with the `confirm: true` the tool requires. It
 is classed as a mutation (`readOnlyHint: false`, `permission_action: update`,
 `permission_category: devices`) because it is an action *on a device*, not because it
-writes configuration — `destructiveHint: false`, `idempotentHint: true`, and it changes
-no setting. The only thing it produces is a fresh `spectrum_table`.
+writes configuration: it changes no setting and only produces a fresh `spectrum_table`.
+Run it through `unifi_disrupt`.
 
 Two things decide whether to fire one:
 
@@ -477,8 +482,8 @@ Cross-check `ROGUE_AP_DETECTED*` in §7 against a scan showing a new strong emit
 ## 4. Wired path
 
 ```
-unifi_execute unifi_get_port_stats {"mac_address": "<switch mac>"}
-unifi_execute unifi_get_device_details {"mac_address": "<udb mac>", "summary": true, "include": "basic,ports,uplink,stats"}
+unifi_read unifi_get_port_stats {"mac_address": "<switch mac>"}
+unifi_read unifi_get_device_details {"mac_address": "<udb mac>", "summary": true, "include": "basic,ports,uplink,stats"}
 ```
 
 For every up port: `speed`, `full_duplex`, `rx_errors`, `tx_errors`, `rx_dropped`,
@@ -499,7 +504,8 @@ For every up port: `speed`, `full_duplex`, `rx_errors`, `tx_errors`, `rx_dropped
   snapshot that can return byte-identical on reads a minute apart, so compare the
   port's `tx_bytes` first. If it did not move, the snapshot has not refreshed and the
   zero delta means nothing: read again later.
-- **PoE** — 🟡 within 10% of `max_poe_power`, and check for `POE_BUDGET_EXCEEDED` in §7.
+- **PoE** — check for `POE_BUDGET_EXCEEDED` in §7. `max_poe_power` is the port's peak draw
+  since boot, not its budget, so it is not a threshold.
 
 ## 5. Consoles and firmware
 
@@ -528,9 +534,9 @@ check. Report the versions and the gap; do not upgrade anything.
 ## 6. Gateway, WAN and ISP
 
 ```
-unifi_execute unifi_get_network_health
-unifi_execute unifi_get_system_info
-unifi_execute unifi_get_gateway_stats {"duration": "hourly"}
+unifi_read unifi_get_network_health
+unifi_read unifi_get_system_info
+unifi_read unifi_get_gateway_stats {"duration": "hourly"}
 ```
 
 - **Subsystem health** — `wan`, `www`, `lan`, `wlan`, `vpn`. ⚠️ `lan`/`wlan` sit at
@@ -564,10 +570,10 @@ unifi_execute unifi_get_gateway_stats {"duration": "hourly"}
 ## 7. Events and alarms
 
 ```
-unifi_execute unifi_list_alarms
-unifi_execute unifi_list_events {"within_hours": <window>, "limit": 100, "severities": ["HIGH", "VERY_HIGH"]}
-unifi_execute unifi_list_events {"within_hours": <window>, "limit": 100, "categories": ["UNIFI_DEVICES", "UNIFI_ETHERNET_PORTS", "INTERNET_AND_WAN", "POWER", "SOFTWARE_UPDATES", "VPN", "AUDIT", "UNKNOWN"]}
-unifi_execute unifi_list_events {"within_hours": <window>, "limit": 200}
+unifi_read unifi_list_alarms
+unifi_read unifi_list_events {"within_hours": <window>, "limit": 100, "severities": ["HIGH", "VERY_HIGH"]}
+unifi_read unifi_list_events {"within_hours": <window>, "limit": 100, "categories": ["UNIFI_DEVICES", "UNIFI_ETHERNET_PORTS", "INTERNET_AND_WAN", "POWER", "SOFTWARE_UPDATES", "VPN", "AUDIT", "UNKNOWN"]}
+unifi_read unifi_list_events {"within_hours": <window>, "limit": 200}
 ```
 
 Any **active alarm** is a finding by definition and goes straight to §9.
@@ -578,7 +584,7 @@ about half a day. The two filtered calls leave both out and return the whole win
 few KB — they are what answers "did X happen". For the table's keys that can land in
 those two
 (`ROGUE_*`, `NETWORK_LOOP_*`, `CLIENT_LINK_FLAP_WIRED`, `CLIENT_WIFI_SCORE_*`), run one
-exact `event_type` query each through `unifi_batch`; an empty result is trustworthy
+exact `event_type` query each through `unifi_read`'s `calls` list; an empty result is trustworthy
 (`DEVICE_UNREACHABLE` returns its event as a positive control). An invalid `event_type`
 can come back as a bare HTTP 400 instead of the enum (`NETWORK_LOOP_DETECTED_BY_SWITCH`
 and `_BY_GATEWAY` both did, so the loop row has no verified key: report it as unchecked, not
@@ -597,14 +603,8 @@ grep -oP '"key":\s*"\K[A-Z_0-9]+' "$F" | sort | uniq -c | sort -rn
 Report the span those 200 actually cover (`"time"` is epoch ms), not the requested
 window, and never conclude "no X" from it.
 
-`unifi_get_anomalies` is a second, independent feed worth one call — it is where
-`AP_HIGH_UTILISATION`, `USER_DNS_TIMEOUT` and `USER_HIGH_TCP_LATENCY` land, and a burst of
-the latter two on unrelated clients is usually airtime starvation rather than a DNS fault.
-Two caveats, both measured on 2026-09-09: **`duration` is ignored** — `weekly` and
-`monthly` returned byte-identical 24 h payloads, so there is no anomaly history beyond a
-day; and **`AP_HIGH_UTILISATION` did not fire for the XG's 5 GHz radio during 24 h at 95%
-`cu_total`**, then fired within minutes once 6 GHz reached 78%. Treat its silence as
-meaningless and its presence as a hint, never as the utilisation check itself — §3 is that.
+`unifi_get_anomalies` is not a source: Network 11 answers it with an error, so report anomalies
+as unavailable rather than clear. Utilisation comes from §3.
 
 Do not read the raw feed and eyeball it: it is dominated by connect/disconnect churn.
 **Aggregate by `key`, count, and rank** — a count is the finding, a single line
@@ -632,7 +632,7 @@ The cameras are on their own VLAN and their own console, but they share the RF a
 wired path, so a Protect fault is often an RF fault wearing a costume.
 
 ```
-protect_execute protect_list_cameras
+protect_read protect_list_cameras
 ```
 
 Flag any camera not `CONNECTED`, and note which are wireless — a wireless camera

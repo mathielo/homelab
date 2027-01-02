@@ -139,12 +139,14 @@
         '/k3s/apps/media/sabnzbd/values\\.yaml$/',
       ],
       matchStrings: [
-        'PENNE_VERSION:\\s*"(?<currentValue>[\\d.]+)"',
+        'PENNE_TAG:\\s*"(?<currentValue>[^"]+)"\\s+PENNE_SHA256:\\s*(?<currentDigest>[a-f0-9]{64})',
       ],
       depNameTemplate: 'franzopl/pesto',
-      datasourceTemplate: 'github-releases',
-      // The repo also releases pesto-v* and parmesan-v*; this keeps only penne-v*.
-      extractVersionTemplate: '^penne-v(?<version>.*)$',
+      // Hashes the new release's asset so PENNE_SHA256 moves with the tag. It looks releases up
+      // by the raw tag, so the value is the full tag; the versioning parses penne-v* and drops
+      // the repo's pesto-v* and parmesan-v* tags.
+      datasourceTemplate: 'github-release-attachments',
+      versioningTemplate: 'regex:^penne-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
     {
       customType: 'regex',
@@ -152,7 +154,7 @@
         '/ansible/glances\\.yaml$/',
       ],
       matchStrings: [
-        'uv tool install glances==(?<currentValue>[\\d.]+)',
+        'uv tool install glances(?:\\[[^\\]]+\\])?==(?<currentValue>[\\d.]+)',
       ],
       depNameTemplate: 'glances',
       datasourceTemplate: 'pypi',
@@ -323,27 +325,15 @@
       versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
     {
-      description: 'Book stack (Audiobookshelf, Shelfarr)',
+      description: 'Book stack (BookOrbit, its Postgres)',
       matchDatasources: [
         'docker',
       ],
       matchPackageNames: [
-        'ghcr.io/advplyr/audiobookshelf',
-        'ghcr.io/pedro-revez-silva/shelfarr',
+        'ghcr.io/bookorbit/bookorbit',
+        'pgvector/pgvector',
       ],
       groupName: 'books',
-    },
-    {
-      // Shelfarr also pushes a tag per commit short SHA; an all-digit SHA would
-      // outrank the YYYY.MM.DD.N releases under default docker versioning.
-      description: 'Shelfarr: dated releases only',
-      matchDatasources: [
-        'docker',
-      ],
-      matchPackageNames: [
-        'ghcr.io/pedro-revez-silva/shelfarr',
-      ],
-      versioning: 'regex:^(?<major>\\d{4})\\.(?<minor>\\d{2})\\.(?<patch>\\d{2})\\.(?<build>\\d+)$',
     },
     {
       description: 'Dashboard images',
@@ -399,14 +389,12 @@
       groupName: 'monitoring-infra',
     },
     {
-      description: 'tools namespace images (SearXNG, Miniflux + their datastores)',
+      description: 'tools namespace images (SearXNG)',
       matchDatasources: [
         'docker',
       ],
       matchPackageNames: [
         'searxng/searxng',
-        'miniflux/miniflux',
-        'postgres',
       ],
       groupName: 'tools',
     },
@@ -417,6 +405,61 @@
         'searxng/searxng',
       ],
       versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[0-9a-f]+$',
+    },
+    {
+      description: 'Immich (server, machine learning, its Postgres and Valkey)',
+      matchDatasources: [
+        'docker',
+        'github-releases',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-server',
+        'ghcr.io/immich-app/immich-machine-learning',
+        'ghcr.io/immich-app/postgres',
+        'immich-app/immich',
+        'valkey/valkey',
+      ],
+      groupName: 'immich',
+    },
+    {
+      // vX.Y.Z and vX.Y.Z-rc.N only. The machine-learning repo also tags
+      // hardware variants (-openvino, -cuda, -rocm …) that would otherwise
+      // sort as prereleases.
+      description: 'Immich release and release-candidate tags',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-server',
+        'ghcr.io/immich-app/immich-machine-learning',
+      ],
+      versioning: 'regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-rc\\.(?<prerelease>\\d+))?$',
+    },
+    {
+      // The image has over 60,000 tags, which the hosted app fails to list.
+      // Release tags are identical to the image tags.
+      description: 'Immich machine learning: versions from GitHub releases',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/immich-machine-learning',
+      ],
+      overrideDatasource: 'github-releases',
+      overridePackageName: 'immich-app/immich',
+    },
+    {
+      // Tags are <pg major>-vectorchord<x.y.z>-pgvector<x.y.z>: the Postgres major
+      // maps to major, VectorChord to minor.patch.build. A Postgres major bump
+      // goes through the image's -upgrade variant, which this regex excludes.
+      description: 'Immich Postgres: Postgres major + VectorChord version',
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/immich-app/postgres',
+      ],
+      versioning: 'regex:^(?<major>\\d+)-vectorchord(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-pgvector\\d+\\.\\d+\\.\\d+$',
     },
     {
       matchUpdateTypes: [

@@ -35,4 +35,4 @@ sudo sed -i '/^# UNAS$/,$d' /etc/fstab
 sudo tee -a /etc/fstab < ~/src/homelab/.config/etc.fstab > /dev/null
 sudo systemctl daemon-reload
 
-echo "Next: gh auth login, the VLAN playbook (workstation/README.md), then reboot."
+echo "Next: gh auth login -s write:packages, the VLAN playbook (workstation/README.md), then reboot."

@@ -149,10 +149,9 @@ in `lsof`/`fuser`. There are two independent references and each alone is enough
 
 ```bash
 # 1. Client side — the workstation's own mount. It is an x-systemd.automount,
-#    so simply listing the path remounts it; stop the unit, don't just umount.
+#    so simply listing the path remounts it; stop both units, don't just umount.
 mount | grep n02r0
-sudo systemctl stop mnt-n02r0.automount
-sudo umount /mnt/n02r0 || sudo umount -l /mnt/n02r0
+sudo systemctl stop mnt-n02r0.automount mnt-n02r0.mount || sudo umount -l /mnt/n02r0
 
 # 2. Server side — the export itself, which pins the filesystem even with zero
 #    clients connected (the `mountpoint` export option is what does it).

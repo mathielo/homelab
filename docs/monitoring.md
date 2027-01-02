@@ -38,8 +38,10 @@ the ingress and off the network it isn't authenticated on.
 
 ## Alerting
 
-Rules and Alertmanager routing both live in
-`k3s/apps/monitoring/prometheus/values.yaml`. Every route goes to the single
+Metric rules and Alertmanager routing both live in
+`k3s/apps/monitoring/prometheus/values.yaml`. Log-based (LogQL) rules live in
+`k3s/apps/monitoring/loki/templates/rules.yaml`, and Loki's ruler sends them to the same
+Alertmanager. Every route goes to the single
 `default` receiver, which notifies both Telegram and [Pagera](https://app.pagera.eu)
 (Alertmanager webhook), so the cadence below applies to both.
 

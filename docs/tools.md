@@ -4,10 +4,10 @@ More like "services", but using namespace `tools` to not conflict with k8s names
 
 ## Services
 
-| Service  | URL                        | Port | Purpose                              |
-| -------- | -------------------------- | ---- | ------------------------------------ |
-| SearXNG  | `https://srx.m6o.dev`      | 8080 | Privacy-respecting metasearch engine |
-| Miniflux | `https://miniflux.m6o.dev` | 8080 | Minimalist RSS/feed reader           |
+| Service | URL                      | Port | Purpose                              |
+| ------- | ------------------------ | ---- | ------------------------------------ |
+| SearXNG | `https://srx.m6o.dev`    | 8080 | Privacy-respecting metasearch engine |
+| Immich  | `https://photos.m6o.dev` | 2283 | Photo and video library              |
 
 ## SearXNG
 
@@ -25,20 +25,62 @@ Single pod: the `searxng` container plus an `init-settings` initContainer.
   `json` if a local-AI/RAG backend ever needs it (a `format=json` request returns
   403 until then).
 
-## Miniflux
+## Immich
 
-Single pod, two containers, `Recreate` strategy (RWO PVC):
+Two pods, both pinned to k3s-node-01:
 
-| Container | Image                  | Role                                   |
-| --------- | ---------------------- | -------------------------------------- |
-| postgres  | `postgres` (sidecar)   | Database — PVC `miniflux-postgres-lh`  |
-| app       | `miniflux/miniflux`    | Go web app on `:8080`                  |
+- **`immich`** — the server, with Postgres and Valkey as native sidecars and a
+  `wait-for-db` initContainer.
+- **`immich-machine-learning`** — smart search and face recognition on CPU, reached by
+  the server at `http://immich-machine-learning:3003`.
 
-All feed/entry/icon state lives in Postgres, so there is no separate app PVC. A
-`wait-for-db` initContainer blocks the app until Postgres accepts connections.
-`DATABASE_URL` uses the Postgres superuser (default `POSTGRES_USER`) so Miniflux's
-migrations (`RUN_MIGRATIONS=1`) can `CREATE EXTENSION hstore`. `PORT=8080` rebinds
-the default `127.0.0.1:8080` listener to `0.0.0.0` so the Service can reach it. The
-admin account is bootstrapped once via `CREATE_ADMIN=1` / `ADMIN_USERNAME` /
-`ADMIN_PASSWORD`. `PGDATA` is a subdirectory so the Longhorn volume's `lost+found`
-doesn't make `initdb` refuse a non-empty data directory.
+Every container runs as uid/gid `1000`, as upstream's `docker-compose.rootless.yml`
+does.
+
+| Data                                                   | Where                                         | Backup             |
+| ------------------------------------------------------ | --------------------------------------------- | ------------------ |
+| Originals, thumbnails, encoded video, nightly DB dumps | `Photos` NAS share → `photos-data` at `/data` | none on-cluster    |
+| Postgres cluster                                       | `immich-db-lh` (Longhorn)                     | Longhorn recurring |
+| Model cache                                            | `immich-ml-cache-lh` (`longhorn-no-bkp`)      | none (refetched)   |
+
+Immich writes its own database dump to `/data/backups` every night, so the `Photos`
+share alone holds everything needed for a restore.
+
+### NAS share
+
+Share `Photos` on UNAS-4, exported to the three k3s nodes at `/var/nfs/shared/Photos`.
+The NAS UI is not IaC-managed, so the share is created by hand. The export is
+`all_squash` with `anonuid=977,anongid=988` and the share root is `988:988` mode `770`,
+so Immich creates its folder tree itself — no `mkdir`/`chown` on the NAS.
+
+### Postgres
+
+`ghcr.io/immich-app/postgres` is Immich's build of Postgres with the VectorChord and
+pgvector extensions. The volume is mounted at `/var/lib/postgresql`; the cluster lives
+in `<major>/docker` below it. The entrypoint refuses to start on NFS.
+
+A Postgres major bump arrives as a Renovate major (dashboard approval) with the plain
+tag, which on its own refuses to start next to the old cluster. It goes through the
+image's `-upgrade` variant instead, which runs `pg_upgrade` on start:
+
+1. Set the tag to the new major's `-upgrade` variant (e.g.
+   `20-vectorchord<x.y.z>-pgvector<x.y.z>-upgrade`) and let Argo sync. The old cluster
+   is kept beside the new one in a `.bak` folder, so the volume needs room for a second
+   copy of the database.
+
+2. Once Immich is up on the new major, set the tag to the same version without
+   `-upgrade`.
+
+3. Delete the `.bak` folder from the volume.
+
+### Secret
+
+`k3s/apps/tools/immich/values.sops.yaml`:
+
+```yaml
+app-template:
+  secrets:
+    immich:
+      stringData:
+        DB_PASSWORD: <openssl rand -hex 24>
+```

@@ -1,0 +1,24 @@
+# LogQL alert rules. The rules sidecar loads every ConfigMap labelled loki_rule
+# into the ruler.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    loki_rule: ""
+data:
+  media.yaml: |
+    groups:
+      - name: media
+        rules:
+          # A cycle starts every 10 min, so three failures is half an hour.
+          - alert: ArticleCheckFailing
+            expr: |
+              sum by (namespace) (
+                count_over_time({namespace="media", app="sabnzbd", container="article-check"} |~ "checksum did NOT match|listed file could not be read|ERROR:" [1h])
+              ) >= 3
+            labels:
+              severity: warning
+            annotations:
+              summary: "SABnzbd article check is failing. See make article-check-status"

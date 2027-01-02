@@ -33,9 +33,29 @@
         state: present
       register: wifi_disabled
 
-    - name: Reboot to apply WiFi disable
+    - name: Copy PoE+ HAT fan overlay source
+      copy:
+        src: files/poe-plus-fan.dts
+        dest: /usr/local/share/poe-plus-fan.dts
+        mode: "0644"
+      when: poe_plus_hat | default(false)
+      register: fan_overlay
+
+    - name: Compile PoE+ HAT fan overlay
+      command: dtc -I dts -O dtb -o /boot/firmware/overlays/poe-plus-fan.dtbo /usr/local/share/poe-plus-fan.dts
+      when: fan_overlay.changed
+
+    - name: Enable PoE+ HAT fan overlay via boot firmware config
+      lineinfile:
+        path: /boot/firmware/config.txt
+        line: "dtoverlay=poe-plus-fan"
+        state: present
+      when: poe_plus_hat | default(false)
+      register: fan_enabled
+
+    - name: Reboot to apply boot firmware config
       reboot:
-      when: wifi_disabled.changed
+      when: wifi_disabled.changed or fan_overlay.changed or fan_enabled.changed
 
     - name: Ensure /etc/pihole directory exists
       file:
@@ -43,7 +63,23 @@
         state: directory
         mode: "0755"
 
+    # setupVars.conf only seeds the unattended install. Once pihole.toml exists it must
+    # not: the installer treats its presence as "still on v5", so the next `pihole -up`
+    # re-runs the v6 migration, which rebuilds pihole.toml from defaults plus this file
+    # and drops the upstreams, password, revServers and etc_dnsmasq_d.
+    - name: Check whether Pi-hole v6 is already configured
+      stat:
+        path: /etc/pihole/pihole.toml
+      register: pihole_toml
+
+    - name: Remove setupVars.conf from a configured node
+      file:
+        path: /etc/pihole/setupVars.conf
+        state: absent
+      when: pihole_toml.stat.exists
+
     - name: Write Pi-hole setup configuration for unattended installation
+      when: not pihole_toml.stat.exists
       copy:
         dest: /etc/pihole/setupVars.conf
         content: |
@@ -94,18 +130,24 @@
         executable: /bin/bash
         creates: /usr/local/bin/pihole
 
+    # setpassword can't tell whether the hash changed, so it would report "changed" on
+    # every run.
     - name: Set Pi-hole admin password
       command: pihole setpassword {{ pihole_password }}
+      changed_when: false
       no_log: true
 
-    # --- NTP (use router as time source to avoid DNS dependency) ---
+    # --- NTP ---
+    # IP literals because neither Pi keeps time while powered off: a clock days stale fails
+    # Unbound's DNSSEC checks, so a time source that needs DNS could never correct it. These
+    # are time.cloudflare.com; the gateway serves no NTP.
 
-    - name: Configure NTP to use VLAN gateway instead of external servers
+    - name: Configure NTP with servers that need no DNS lookup
       copy:
         dest: /etc/systemd/timesyncd.conf
         content: |
           [Time]
-          NTP=10.10.53.1
+          NTP=162.159.200.1 162.159.200.123
         mode: "0644"
       notify: Restart timesyncd
 
@@ -202,9 +244,12 @@
       apt:
         name:
           - keepalived
-          - dnsutils
+          # The real package: Debian 13's dnsutils is a virtual name, which the apt module
+          # never sees as installed and so reinstalls on every run.
+          - bind9-dnsutils
         state: present
         update_cache: true
+        cache_valid_time: 86400
 
     - name: Deploy Pi-hole health check for keepalived
       copy:
@@ -237,13 +282,13 @@
     - name: Download nebula-sync release tarball
       get_url:
         url: "https://github.com/lovelaze/nebula-sync/releases/download/v{{ nebula_sync_version }}/nebula-sync_{{ nebula_sync_version }}_linux_arm64.tar.gz"
-        dest: "/tmp/nebula-sync_{{ nebula_sync_version }}.tar.gz"
+        dest: "/var/cache/nebula-sync_{{ nebula_sync_version }}.tar.gz"
         mode: "0644"
       when: nebula_sync_host | default(false)
 
     - name: Install nebula-sync binary
       unarchive:
-        src: "/tmp/nebula-sync_{{ nebula_sync_version }}.tar.gz"
+        src: "/var/cache/nebula-sync_{{ nebula_sync_version }}.tar.gz"
         dest: /usr/local/bin
         remote_src: true
         include:

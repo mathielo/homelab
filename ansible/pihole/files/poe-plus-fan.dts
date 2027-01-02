@@ -1,0 +1,28 @@
+/dts-v1/;
+/plugin/;
+
+// Quiet fan curve for the PoE+ HAT, layered over the firmware's rpi-poe-plus overlay.
+// That overlay exposes the trip temperatures as dtparams but not the fan speeds.
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target-path = "/pwm-fan";
+		__overlay__ {
+			// PWM out of 255: off, 20%, 25%, 50%, 100%
+			cooling-levels = <0 51 64 128 255>;
+		};
+	};
+
+	// The Pi idles around 53 °C at 20%. Steps sit well clear of that so the fan
+	// holds one speed instead of hunting between two.
+	fragment@1 {
+		target-path = "/thermal-zones/cpu-thermal/trips";
+		__overlay__ {
+			trip0 { temperature = <50000>; };
+			trip1 { temperature = <65000>; };
+			trip2 { temperature = <70000>; };
+			trip3 { temperature = <75000>; };
+		};
+	};
+};

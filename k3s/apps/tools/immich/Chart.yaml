@@ -1,6 +1,6 @@
 apiVersion: v2
-name: miniflux
-description: Miniflux — minimalist, self-hosted RSS/feed reader
+name: immich
+description: Immich — self-hosted photo and video library
 version: 1.0.0
 dependencies:
   - name: app-template

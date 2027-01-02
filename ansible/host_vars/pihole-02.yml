@@ -10,3 +10,6 @@ keepalived_priority: 100
 # Reboot slot — 30 min behind the MASTER, so the VIP has failed over and back
 # before this one goes down. Slow box; the gap is sized for an RPi3 B+ boot.
 unattended_reboot_time: "03:30"
+
+# Powered through a PoE+ HAT — installs the quiet curve for its fan.
+poe_plus_hat: true
