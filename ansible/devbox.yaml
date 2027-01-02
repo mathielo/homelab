@@ -217,5 +217,5 @@
     # operator picks the moment.
     - name: Flag pending reboot
       debug:
-        msg: "Boot config changed. Reboot pi-devbox to apply: ssh pi-devbox sudo reboot"
+        msg: "Boot config changed. Reboot devbox to apply: ssh devbox sudo reboot"
       when: radios_disabled.changed

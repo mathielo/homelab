@@ -1,5 +1,5 @@
 ---
-# Read-only cluster identity for pi-devbox (ansible/devbox.yaml writes its
+# Read-only cluster identity for devbox (ansible/devbox.yaml writes its
 # kubeconfig). The built-in `view` role covers namespaced workloads, logs and
 # metrics, and excludes Secrets and exec. No write verbs anywhere.
 apiVersion: v1

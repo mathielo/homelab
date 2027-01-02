@@ -1,5 +1,5 @@
 ---
-# Read-only ServiceAccount, RBAC and token for pi-devbox.
+# Read-only ServiceAccount, RBAC and token for devbox.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

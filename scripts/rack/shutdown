@@ -8,7 +8,7 @@
 #   2. Release the NFS holders pinning /mnt/r0 (local mount + export)
 #   3. Stop the DAS array on k3s-node-02
 #   4. Shut down k3s nodes (agents first, then server)
-#   5. pi-devbox
+#   5. devbox
 #   6. pihole-01 (last — it's DNS for everything)
 #
 # Step 1 is critical: powering off a node while a Longhorn volume is still
@@ -232,11 +232,11 @@ for node in "${K3S_NODES[@]}"; do
     wait_for_shutdown "$node" || not_confirmed+=("$node")
 done
 
-# --- Step 5: pi-devbox ---
+# --- Step 5: devbox ---
 
-log "=== Step 5: Shutting down pi-devbox ==="
-run_ssh pi-devbox "sudo shutdown -h now" || warn "Failed to send shutdown to pi-devbox"
-wait_for_shutdown pi-devbox || not_confirmed+=("pi-devbox")
+log "=== Step 5: Shutting down devbox ==="
+run_ssh devbox "sudo shutdown -h now" || warn "Failed to send shutdown to devbox"
+wait_for_shutdown devbox || not_confirmed+=("devbox")
 
 # --- Step 6: pihole-01 (last — DNS for the whole network) ---
 # Only pihole-01 is rack-mounted. pihole-02 stays up and keepalived hands it the

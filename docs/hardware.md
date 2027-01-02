@@ -13,7 +13,7 @@ All physical devices in the homelab.
 | k3s-node-02 | [Lenovo ThinkCentre M70q Gen 5 Tiny](https://www.lenovo.com/us/en/p/desktops/thinkcentre/m-series-tiny/lenovo-thinkcentre-m70q-gen-5-tiny-intel/len102c0052) | Intel Core i5-14500T vPro    | 16GB DDR5 5600 | 2TB Samsung 990 Pro NVMe                | 50   | 10.10.50.12  |
 | pihole-01   | Raspberry Pi 5 Model B                                                                                                                                       | ARM Cortex-A76 (4-core)      | 8GB            | SD card                                 | 53   | 10.10.53.51  |
 | pihole-02   | Raspberry Pi 3 Model B+                                                                                                                                      | ARM Cortex-A53 (4-core)      | 1GB            | SD card                                 | 53   | 10.10.53.52  |
-| pi-devbox   | Raspberry Pi 5 Model B                                                                                                                                       | ARM Cortex-A76 (4-core)      | 8GB            | 512GB SD card                           | 50   | 10.10.50.100 |
+| devbox      | Raspberry Pi 5 Model B                                                                                                                                       | ARM Cortex-A76 (4-core)      | 8GB            | 512GB SD card                           | 50   | 10.10.50.100 |
 
 ### Workload pinning
 

@@ -1,12 +1,12 @@
 # Devbox
 
-`pi-devbox` (10.10.50.100) is a Raspberry Pi 5 running Raspberry Pi OS Lite (64-bit), powered by the official PoE HAT. It runs coding agents in [herdr-core](https://github.com/herdrdev/herdr-core), which the [Herdr](https://herdr.dev) desktop and phone apps connect to over SSH.
+`devbox` (10.10.50.100) is a Raspberry Pi 5 running Raspberry Pi OS Lite (64-bit), powered by the official PoE HAT. It runs coding agents in [herdr-core](https://github.com/herdrdev/herdr-core), which the [Herdr](https://herdr.dev) desktop and phone apps connect to over SSH.
 
 > Full hardware specs: [docs/hardware.md](../docs/hardware.md)
 
 | Component                | Source                                                              | Updates                                         |
 | ------------------------ | ------------------------------------------------------------------- | ----------------------------------------------- |
-| herdr-core               | `releases.herdr.dev` installer, in `~/.local/bin`                   | Herdr app, or `hc machine update pi-devbox`     |
+| herdr-core               | `releases.herdr.dev` installer, in `~/.local/bin`                   | Herdr app, or `hc machine update devbox`        |
 | Claude Code, GitHub CLI  | Vendor apt repositories                                             | `sudo apt update && sudo apt upgrade` on the Pi |
 | kubectl                  | `pkgs.k8s.io` apt repository, at the minor version of `k3s_version` | `sudo apt update && sudo apt upgrade` on the Pi |
 | Helm, k9s, yq            | GitHub and `get.helm.sh` releases, pinned in `devbox.yaml`          | Renovate, then the playbook                     |
@@ -42,7 +42,7 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
 2. **Playbooks**, from the repo root:
 
    ```bash
-   ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yaml --limit pi-devbox
+   ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yaml --limit devbox
    ansible-playbook -i ansible/inventory.ini ansible/devbox.yaml
    ```
 
@@ -51,16 +51,16 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
 3. **Claude login**, once, following the link it prints in any browser:
 
    ```bash
-   ssh -t pi-devbox claude
+   ssh -t devbox claude
    ```
 
 4. **Desktop app**, from a workstation with Herdr installed:
 
    ```bash
-   hc machine add pi-devbox
+   hc machine add devbox
    ```
 
-   `pi-devbox` is the alias in [`.config/ssh.config`](../.config/ssh.config).
+   `devbox` is the alias in [`.config/ssh.config`](../.config/ssh.config).
 
 5. **Phone app**: add `m8hl@10.10.50.100`. The address works at home and over Tailscale, through the [subnet route](../docs/tailscale.md#subnet-routing).
 
