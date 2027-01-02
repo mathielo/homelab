@@ -159,6 +159,42 @@
       depNameTemplate: 'glances',
       datasourceTemplate: 'pypi',
     },
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/ansible/devbox\\.yaml$/',
+      ],
+      matchStrings: [
+        'helm_version:\\s*"(?<currentValue>[\\d.]+)"',
+      ],
+      depNameTemplate: 'helm/helm',
+      datasourceTemplate: 'github-releases',
+      extractVersionTemplate: '^v(?<version>.*)$',
+    },
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/ansible/devbox\\.yaml$/',
+      ],
+      matchStrings: [
+        'k9s_version:\\s*"(?<currentValue>[\\d.]+)"',
+      ],
+      depNameTemplate: 'derailed/k9s',
+      datasourceTemplate: 'github-releases',
+      extractVersionTemplate: '^v(?<version>.*)$',
+    },
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/ansible/devbox\\.yaml$/',
+      ],
+      matchStrings: [
+        'yq_version:\\s*"(?<currentValue>[^"]+)"\\s+yq_sha256:\\s*(?<currentDigest>[a-f0-9]{64})',
+      ],
+      depNameTemplate: 'mikefarah/yq',
+      // Hashes the new release's asset so yq_sha256 moves with the version.
+      datasourceTemplate: 'github-release-attachments',
+    },
   ],
   // Also pick up split values files (e.g. values-common.yaml, values-br.yaml)
   // alongside the default values.yaml — qbt-* instances keep their image pins

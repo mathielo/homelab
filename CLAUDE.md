@@ -163,6 +163,9 @@ Scheme: `10.10.<VLAN_ID>.x` — VLAN ID doubles as the subnet's third octet.
   - Agent: `k3s-node-01` (M715Q) at `10.10.50.11`
   - Agent: `k3s-node-02` (M70q Gen 5) at `10.10.50.12`
   - MetalLB VIP: `10.10.50.3` (ingress target, split-DNS destination)
+- **pi-devbox** (RPi5, `10.10.50.100`): runs coding agents in herdr-core. Setup: [`ansible/devbox.md`](ansible/devbox.md)
+  - A session there (`hostname` is `pi-devbox`) has a read-only kubeconfig without Secrets or `exec`, and no SOPS key. Report a check that needs more as not checked instead of working around it.
+  - Playbooks, `scripts/rack/*` and `scripts/ytdl-sub-image.sh` run from the workstation only.
 - **Cloudflare**: manages the `m6o.dev` domain, hosts the public website on the apex, and provides DNS-01 challenge validation for Let's Encrypt certificates via cert-manager. No Cloudflare Tunnel — no homelab services are publicly exposed.
 - **Tailscale**: Private overlay network for remote access to k3s services and Pi-hole
   - Tailnet: `qilin-goby.ts.net`

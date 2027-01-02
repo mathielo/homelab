@@ -4,14 +4,19 @@
 
 > Full hardware specs: [docs/hardware.md](../docs/hardware.md)
 
-| Component   | Source                                                 | Updates                                         |
-| ----------- | ------------------------------------------------------ | ----------------------------------------------- |
-| herdr-core  | `releases.herdr.dev` installer, in `~/.local/bin`      | Herdr app, or `hc machine update pi-devbox`     |
-| Claude Code | `claude-code` from Anthropic's apt repository (stable) | `sudo apt update && sudo apt upgrade` on the Pi |
-| GitHub CLI  | `gh` from GitHub's apt repository                      | `sudo apt update && sudo apt upgrade` on the Pi |
-| git         | Debian                                                 | unattended-upgrades                             |
+| Component                | Source                                                              | Updates                                         |
+| ------------------------ | ------------------------------------------------------------------- | ----------------------------------------------- |
+| herdr-core               | `releases.herdr.dev` installer, in `~/.local/bin`                   | Herdr app, or `hc machine update pi-devbox`     |
+| Claude Code, GitHub CLI  | Vendor apt repositories                                             | `sudo apt update && sudo apt upgrade` on the Pi |
+| kubectl                  | `pkgs.k8s.io` apt repository, at the minor version of `k3s_version` | `sudo apt update && sudo apt upgrade` on the Pi |
+| Helm, k9s, yq            | GitHub and `get.helm.sh` releases, pinned in `devbox.yaml`          | Renovate, then the playbook                     |
+| Ansible, Docker, git, jq | Debian                                                              | unattended-upgrades                             |
 
 herdr-core has no unit file: the first client to connect starts it as a systemd user service. Agents keep running when the apps close or SSH drops. A reboot ends them: spaces, tabs and panes come back with a shell in the same folder, and `claude --resume` reopens a conversation.
+
+## Cluster access
+
+[`k3s/apps/devbox/`](../k3s/apps/devbox/), synced by the `devbox` Argo CD app, creates the `devbox-reader` ServiceAccount. It can read workloads, logs, metrics and custom resources, and query Prometheus and Loki through the API server. It has no access to Secrets or `exec`, and no write access.
 
 ## Setup
 
@@ -23,10 +28,16 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
      ...
      -----END OPENSSH PRIVATE KEY-----
    devbox_github_token: github_pat_...
+   devbox_kube_token: eyJ...
    ```
 
    - `devbox_ssh_private_key`: OpenSSH format, without a passphrase. Its public key is on GitHub as both an **Authentication Key** and a **Signing Key**. Commits are authored and signed as `m6o devbox <devbox@m6o.dev>`, which has to be a verified email on the same GitHub account for them to count as verified.
    - `devbox_github_token`: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to selected repositories, with **Pull requests** and **Contents** read and write, and **Issues** read-only. **Contents** write is what allows merging.
+   - `devbox_kube_token`: the ServiceAccount token, available once Argo CD has synced the `devbox` app:
+
+     ```bash
+     kubectl -n devbox get secret devbox-reader-token -o jsonpath='{.data.token}' | base64 -d
+     ```
 
 2. **Playbooks**, from the repo root:
 
@@ -35,7 +46,7 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
    ansible-playbook -i ansible/inventory.ini ansible/devbox.yaml
    ```
 
-   The devbox playbook never reboots the host. When the boot config changes it prints a reminder; reboot manually when no agents are running.
+   The devbox playbook never reboots the host. When the boot config changes it prints a reminder; reboot manually when no agents are running. Reboot after the first run as well, so that herdr-core picks up the `docker` group.
 
 3. **Claude login**, once, following the link it prints in any browser:
 

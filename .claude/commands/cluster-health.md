@@ -45,15 +45,14 @@ SMART, ingress, cert expiry, Pi-hole HA) are the authoritative statement of what
 "unhealthy" means here — read it before hand-rolling any threshold below. Retention is
 **15d**, so "normal or new?" is answerable rather than speculative.
 
-Two helpers, used by every section below. `wget` chokes on `{` and `"` in a GET query
-string, so always POST:
+Helpers used by every section below. They query through the API server's service proxy
+with GET requests, which read-only credentials allow:
 
 ```
-PQ()  { kubectl exec -n monitoring deploy/prometheus-server -c prometheus-server -- wget -qO- \
-        --post-data="query=$(printf %s "${1}" | jq -sRr @uri)" localhost:9090/api/v1/query; }
-PQR() { kubectl exec -n monitoring deploy/prometheus-server -c prometheus-server -- wget -qO- \
-        --post-data="query=$(printf %s "${1}" | jq -sRr @uri)&start=$(date -d "${2:-7 days ago}" +%s)&end=$(date +%s)&step=${3:-3600}" \
-        localhost:9090/api/v1/query_range; }
+SVC=/api/v1/namespaces/monitoring/services
+PQ()  { kubectl get --raw "$SVC/prometheus-server:80/proxy/api/v1/query?query=$(printf %s "${1}" | jq -sRr @uri)"; }
+PQR() { kubectl get --raw "$SVC/prometheus-server:80/proxy/api/v1/query_range?query=$(printf %s "${1}" | jq -sRr @uri)&start=$(date -d "${2:-7 days ago}" +%s)&end=$(date +%s)&step=${3:-3600}"; }
+LOKI() { kubectl get --raw "$SVC/loki:3100/proxy${1}"; }
 L='\(.metric.pvc // .metric.persistentvolumeclaim // .metric.device // .metric.pod // .metric.deployment // .metric.daemonset // .metric.statefulset // .metric.node // "-")'
 ```
 
@@ -71,7 +70,7 @@ Log-based rules (`k3s/apps/monitoring/loki/templates/rules.yaml`) go from Loki's
 straight to Alertmanager and never appear in `ALERTS`, here or in the history below:
 
 ```
-kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/prometheus/api/v1/alerts \
+LOKI /prometheus/api/v1/alerts \
   | jq -r '.data.alerts[]|"\(.state)\t\(.labels.alertname)\tsince=\(.activeAt)"'
 ```
 
@@ -488,7 +487,7 @@ version in git that is not live; grep it back to its playbook and report the run
 
 ```
 comm -23 <(grep -hoE -- '--version v?[0-9][0-9.]*' ansible/k3s/*.yaml | awk '{print $(2)}' | sort -u) \
-         <(helm list -A -o json | jq -r '.[].chart' | grep -oE 'v?[0-9][0-9.]*$' | sort -u)
+         <(kubectl get deploy,ds,sts -A -o json | jq -r '.items[].metadata.labels["helm.sh/chart"]//empty' | grep -oE 'v?[0-9][0-9.]*$' | sort -u)
 want=$(sed -nE 's/^k3s_version: "(.*)"/\1/p' ansible/group_vars/all/k3s.yml)
 kubectl get nodes -o json | jq -r --arg w "$want" '.items[]|select(.status.nodeInfo.kubeletVersion!=$w)|"\(.metadata.name)\t\(.status.nodeInfo.kubeletVersion) (git: \($w))"'
 ```
@@ -658,7 +657,7 @@ kubectl get volumes.longhorn.io -n longhorn-system -o json \
 
 🔴 on any hit. Confirm with the engine's `spec.volumeSize` vs `status.currentSize` (equal =
 done; different with `EngineMonitor` logging `Starting engine expansion` on a loop = stuck)
-and the real filesystem size via `kubectl exec -n <ns> deploy/<app> -- df -h <mountpath>`.
+and the real filesystem size via `PQ 'kubelet_volume_stats_capacity_bytes{persistentvolumeclaim="<pvc>"}'`.
 
 Both queries see only an expansion **still in flight** — the moment it completes (a reboot
 completes one as a side effect) they go clean and the incident leaves no trace in any
@@ -693,8 +692,7 @@ W=$0; W=${W:-1h}
 case $W in *d) R=1d; N=${W%d};; *) R=$W; N=1;; esac
 Q='sum by (namespace, app) (count_over_time({namespace=~".+", app!="coredns"} |~ "(?i)(error|fatal|panic|warn)" != "\"error\":null" != "error=null" != "error=\"none\"" !~ "level=info| INF |\"(GET|POST) |HTTP/[12]|warnings.go|is deprecated|caller=metrics.go" ['"$R"']))'
 for i in $(seq 0 $((N-1))); do
-  kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/loki/api/v1/query \
-    --post-data="query=$(printf %s "$Q" | jq -sRr @uri)&time=$(date -d "$i days ago" +%s)000000000" \
+  LOKI "/loki/api/v1/query?query=$(printf %s "$Q" | jq -sRr @uri)&time=$(date -d "$i days ago" +%s)000000000" \
     | jq -r '.data.result[]|"\(.metric.namespace)/\(.metric.app)\t\(.value[1])"'
 done | awk -F'\t' '{s[$(1)]+=$(2)} END{for(k in s) print s[k]"\t"k}' | sort -rn
 ```
@@ -761,8 +759,7 @@ top few apps the ranking covers the tail of the window — pair it with Pass 1 b
 
 ```
 sel="{namespace=\"$ns\",app=\"$app\"} |~ \"(?i)(error|fatal|panic|warn)\""
-kubectl exec -n monitoring deploy/grafana -c grafana -- wget -qO- http://loki:3100/loki/api/v1/query_range \
-  --post-data="query=$(printf %s "$sel" | jq -sRr @uri)&limit=5000&since=$W" \
+LOKI "/loki/api/v1/query_range?query=$(printf %s "$sel" | jq -sRr @uri)&limit=5000&since=$W" \
   | jq -r '.data.result[].values[][1]' \
   | sed 's/\x1b\[[0-9;]*m//g' \
   | grep -iE '\b(error|fatal|panic|warn(ing)?)\b|level=(error|warn)|"level":"(error|warn|fatal)"|(^|[[:space:]])E[0-9]{4}[[:space:]]|\[(error|crit)\]' \
