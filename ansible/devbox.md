@@ -1,6 +1,6 @@
 # Devbox
 
-`devbox` (10.10.50.100) is a Raspberry Pi 5 running Raspberry Pi OS Lite (64-bit), powered by the official PoE HAT. It runs coding agents in [herdr-core](https://github.com/herdrdev/herdr-core), which the [Herdr](https://herdr.dev) desktop and phone apps connect to over SSH.
+`devbox` (10.10.50.100, 100.100.50.100 on Tailscale) is a Raspberry Pi 5 running Raspberry Pi OS Lite (64-bit), powered by the official PoE HAT. It runs coding agents in [herdr-core](https://github.com/herdrdev/herdr-core), which the [Herdr](https://herdr.dev) desktop and phone apps connect to over SSH.
 
 > Full hardware specs: [docs/hardware.md](../docs/hardware.md)
 
@@ -39,22 +39,35 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
      kubectl -n devbox get secret devbox-reader-token -o jsonpath='{.data.token}' | base64 -d
      ```
 
-2. **Playbooks**, from the repo root:
+2. **Bootstrap**, from the repo root:
 
    ```bash
    ansible-playbook -i ansible/inventory.ini ansible/bootstrap.yaml --limit devbox
+   ```
+
+3. **Tailscale**, with a valid [auth key](../docs/tailscale.md#setup):
+
+   ```bash
+   ansible-playbook -i ansible/inventory.ini ansible/tailscale.yaml --limit devbox
+   ```
+
+   In the **Tailscale admin console**, open the machine's settings, set its address to `100.100.50.100` and disable key expiry.
+
+4. **Devbox playbook**:
+
+   ```bash
    ansible-playbook -i ansible/inventory.ini ansible/devbox.yaml
    ```
 
-   The devbox playbook never reboots the host. When the boot config changes it prints a reminder; reboot manually when no agents are running. Reboot after the first run as well, so that herdr-core picks up the `docker` group.
+   It never reboots the host. When the boot config changes it prints a reminder; reboot manually when no agents are running. Reboot after the first run as well, so that herdr-core picks up the `docker` group.
 
-3. **Claude login**, once, following the link it prints in any browser:
+5. **Claude login**, once, following the link it prints in any browser:
 
    ```bash
    ssh -t devbox claude
    ```
 
-4. **Desktop app**, from a workstation with Herdr installed:
+6. **Desktop app**, from a workstation with Herdr installed:
 
    ```bash
    hc machine add devbox
@@ -62,7 +75,7 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
 
    `devbox` is the alias in [`.config/ssh.config`](../.config/ssh.config).
 
-5. **Phone app**: add `m8hl@10.10.50.100`. The address works at home and over Tailscale, through the [subnet route](../docs/tailscale.md#subnet-routing).
+7. **Phone app**: add `m8hl@100.100.50.100`, with Tailscale connected on the phone.
 
 ## Host settings
 

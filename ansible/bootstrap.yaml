@@ -122,7 +122,7 @@
     # Debian hosts match by codename through Origins-Pattern instead. They also
     # take point releases and the Raspberry Pi kernel and firmware, which only
     # go live on a reboot: the Pi-holes reboot in staggered slots behind the
-    # keepalived VIP, and pi-devbox defines no slot because a reboot ends every
+    # keepalived VIP, and devbox defines no slot because a reboot ends every
     # running agent process.
     - name: Configure unattended-upgrades (50unattended-upgrades)
       copy:
