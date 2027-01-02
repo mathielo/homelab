@@ -35,10 +35,20 @@
         signed_by: "{{ lookup('file', 'devbox/files/claude-code.asc') }}"
         install_python_debian: true
 
-    - name: Install git and Claude Code
+    # Fingerprint: https://github.com/cli/cli/blob/trunk/docs/install_linux.md
+    - name: Add GitHub CLI apt repository
+      deb822_repository:
+        name: github-cli
+        uris: https://cli.github.com/packages
+        suites: stable
+        components: main
+        signed_by: "{{ lookup('file', 'devbox/files/github-cli.asc') }}"
+
+    - name: Install git, GitHub CLI and Claude Code
       apt:
         name:
           - git
+          - gh
           - claude-code
         state: present
         update_cache: true
@@ -73,6 +83,25 @@
       known_hosts:
         name: github.com
         key: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+    - name: Ensure GitHub CLI config directory exists
+      become: false
+      file:
+        path: "/home/{{ ansible_user }}/.config/gh"
+        state: directory
+        mode: "0700"
+
+    - name: Log in GitHub CLI
+      become: false
+      copy:
+        dest: "/home/{{ ansible_user }}/.config/gh/hosts.yml"
+        content: |
+          github.com:
+              oauth_token: {{ devbox_github_token }}
+              git_protocol: ssh
+              user: mathielo
+        mode: "0600"
+      no_log: true
 
     - name: Configure git identity and SSH commit signing
       become: false

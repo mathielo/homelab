@@ -8,22 +8,25 @@
 | ----------- | ------------------------------------------------------ | ----------------------------------------------- |
 | herdr-core  | `releases.herdr.dev` installer, in `~/.local/bin`      | Herdr app, or `hc machine update pi-devbox`     |
 | Claude Code | `claude-code` from Anthropic's apt repository (stable) | `sudo apt update && sudo apt upgrade` on the Pi |
+| GitHub CLI  | `gh` from GitHub's apt repository                      | `sudo apt update && sudo apt upgrade` on the Pi |
 | git         | Debian                                                 | unattended-upgrades                             |
 
 herdr-core has no unit file: the first client to connect starts it as a systemd user service. Agents keep running when the apps close or SSH drops. A reboot ends them: spaces, tabs and panes come back with a shell in the same folder, and `claude --resume` reopens a conversation.
 
 ## Setup
 
-1. **GitHub key**: create `ansible/devbox/devbox.sops.yaml` with `sops`, holding the private key in OpenSSH format, without a passphrase:
+1. **Secrets**: create `ansible/devbox/devbox.sops.yaml` with `sops`:
 
    ```yaml
    devbox_ssh_private_key: |
      -----BEGIN OPENSSH PRIVATE KEY-----
      ...
      -----END OPENSSH PRIVATE KEY-----
+   devbox_github_token: github_pat_...
    ```
 
-   Its public key is on GitHub as both an **Authentication Key** and a **Signing Key**. Commits are authored and signed as `m6o devbox <devbox@m6o.dev>`, which has to be a verified email on the same GitHub account for them to count as verified.
+   - `devbox_ssh_private_key`: OpenSSH format, without a passphrase. Its public key is on GitHub as both an **Authentication Key** and a **Signing Key**. Commits are authored and signed as `m6o devbox <devbox@m6o.dev>`, which has to be a verified email on the same GitHub account for them to count as verified.
+   - `devbox_github_token`: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to selected repositories, with **Pull requests** read and write and **Contents** read-only. Merging a pull request needs **Contents** write, so `gh` can manage pull requests but not merge them.
 
 2. **Playbooks**, from the repo root:
 
