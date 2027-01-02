@@ -10,7 +10,7 @@
 | Claude Code | `claude-code` from Anthropic's apt repository (stable) | `sudo apt update && sudo apt upgrade` on the Pi |
 | git         | Debian                                                 | unattended-upgrades                             |
 
-herdr-core has no unit file: the first client to connect starts it as a systemd user service. Agents survive closed apps and dropped SSH sessions, but not a reboot.
+herdr-core has no unit file: the first client to connect starts it as a systemd user service. Agents keep running when the apps close or SSH drops. A reboot ends them: spaces, tabs and panes come back with a shell in the same folder, and `claude --resume` reopens a conversation.
 
 ## Setup
 
