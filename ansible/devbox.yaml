@@ -1,0 +1,124 @@
+---
+- name: Configure the Pi devbox
+  hosts: devbox
+  become: true
+  tasks:
+    - name: Load devbox secrets
+      community.sops.load_vars:
+        file: devbox/devbox.sops.yaml
+      no_log: true
+
+    - name: Disable WiFi and Bluetooth via boot firmware config
+      lineinfile:
+        path: /boot/firmware/config.txt
+        line: "{{ item }}"
+        state: present
+      loop:
+        - "dtoverlay=disable-wifi"
+        - "dtoverlay=disable-bt"
+      register: radios_disabled
+
+    # Nothing left to manage once the overlay removes the controller.
+    - name: Disable Bluetooth service
+      systemd:
+        name: bluetooth
+        enabled: false
+
+    # The key is checked in so apt trusts exactly this one. Its fingerprint is
+    # published at https://code.claude.com/docs/en/setup.
+    - name: Add Claude Code apt repository
+      deb822_repository:
+        name: claude-code
+        uris: https://downloads.claude.ai/claude-code/apt/stable
+        suites: stable
+        components: main
+        signed_by: "{{ lookup('file', 'devbox/files/claude-code.asc') }}"
+        install_python_debian: true
+
+    # Fingerprint: https://github.com/cli/cli/blob/trunk/docs/install_linux.md
+    - name: Add GitHub CLI apt repository
+      deb822_repository:
+        name: github-cli
+        uris: https://cli.github.com/packages
+        suites: stable
+        components: main
+        signed_by: "{{ lookup('file', 'devbox/files/github-cli.asc') }}"
+
+    - name: Install git, GitHub CLI and Claude Code
+      apt:
+        name:
+          - git
+          - gh
+          - claude-code
+        state: present
+        update_cache: true
+
+    # herdr-core runs as a systemd user service, which otherwise stops with the
+    # last SSH session and takes every agent with it.
+    - name: Keep user services running after logout
+      command:
+        cmd: "loginctl enable-linger {{ ansible_user }}"
+        creates: "/var/lib/systemd/linger/{{ ansible_user }}"
+
+    # First install only: the Herdr app updates it over SSH to match its own version.
+    - name: Install herdr-core
+      become: false
+      shell:
+        cmd: set -o pipefail && curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+        executable: /bin/bash
+        creates: "/home/{{ ansible_user }}/.local/bin/herdr-core"
+
+    - name: Install SSH key for GitHub
+      copy:
+        dest: "/home/{{ ansible_user }}/.ssh/id_ed25519"
+        content: "{{ devbox_ssh_private_key }}"
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0600"
+      no_log: true
+
+    # Published at https://api.github.com/meta.
+    - name: Trust GitHub's SSH host key
+      become: false
+      known_hosts:
+        name: github.com
+        key: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+    - name: Ensure GitHub CLI config directory exists
+      become: false
+      file:
+        path: "/home/{{ ansible_user }}/.config/gh"
+        state: directory
+        mode: "0700"
+
+    - name: Log in GitHub CLI
+      become: false
+      copy:
+        dest: "/home/{{ ansible_user }}/.config/gh/hosts.yml"
+        content: |
+          github.com:
+              oauth_token: {{ devbox_github_token }}
+              git_protocol: ssh
+              user: mathielo
+        mode: "0600"
+      no_log: true
+
+    - name: Configure git identity and SSH commit signing
+      become: false
+      community.general.git_config:
+        name: "{{ item.name }}"
+        value: "{{ item.value }}"
+        scope: global
+      loop:
+        - { name: user.name, value: m6o devbox }
+        - { name: user.email, value: devbox@m6o.dev }
+        - { name: user.signingkey, value: ~/.ssh/id_ed25519 }
+        - { name: gpg.format, value: ssh }
+        - { name: commit.gpgsign, value: "true" }
+
+    # No automatic reboot: a reboot ends every running agent process, so the
+    # operator picks the moment.
+    - name: Flag pending reboot
+      debug:
+        msg: "Boot config changed. Reboot devbox to apply: ssh devbox sudo reboot"
+      when: radios_disabled.changed

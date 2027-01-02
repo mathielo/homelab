@@ -1,0 +1,26 @@
+devbox_ssh_private_key: ENC[AES256_GCM,data:fW4tPXDpb9s0JvrlVa8yrcK0sSRJg5yNeoXnNeayC1u0M950FbXrW61GDmxQ/SKPSZG3nafKKdL6c6FNQOA1B32HwpDPXtff2Nm6IAXu4nQ6242dD+6C9QX2gTw8uVNDM/8YpAaquZ4MQI6hvBelddG8laDyqoZ0jOOFl60PZkaKp0xV8kxmPpNCldTaP/PoyhD+8jpbv9Z+V+G3I4NEZAe8fnGhsQmHGScEcJ7gKgbPFKAj/DxiLgd/4xoVwDEH3nPmJ8QGXUlphn2FWIrcBqs7UQitD2ZN4Ht+j3aVDEBhsrbifV9sXOc41aBms8H8JuAAG5UTbt+mKOILFPEf2P7m92lcmItr0Hoi69UbYueA1VF2e143gQ/9TXi+mC2ovd5rJ++WCETJuQUsLmVQCcuwNioqMzZ1nIguSFXuyPofafZpDxDnZkOAItbxMkdp+BHwwryzDVQVUx+8lT1q3OULKWKxpmkT1plr6gmDTviFI6fOSNdU7UxZ+gDgvylx8LYy,iv:w+Wr5OrFIYIQHxARyvt35THGuHMTp0vR+pc8KosqrZI=,tag:PBInzpEnJ3VLd474lmfBMA==,type:str]
+devbox_github_token: ENC[AES256_GCM,data:YQnMgfKniOvUvAG3zk+LjHK5T0UkEHSTsAPIbK4o0qTXrrwgVdRkPM5l5HhmKHUNo00/Wl2PTLCwbCUY4365mRWPfbI+0/XOlOE0yB7b6cFrln/Oj/xDkG0+meWw,iv:w4O45NQJwPrWyqwKthedNaq0lDbVkD3bUqLscz3zkfE=,tag:G1OeTmaZoId7fPKFWG7mgA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBkWEs0NGc5cTFIWDZpcU5h
+            c1pVRHlxZUtBMzhlZ2IrU01tZ0pyQ2ZJam5zCkFqRlAvZGsyNHhLR3NhMnBBR3VU
+            eW0yTVZ3L29RaGhNRW9HOURnaTF0WnMKLS0tIG93YVdOZDkvQWJvNU5XUTdyVngw
+            a2l6amljaWlLQ3o5WVdvQ3F5VnVURDQKf4a3ANIFrJH0b7wlNyMrJcmL6NnCP9Ek
+            WxL6wYLjvdyHZg36iMgIjw+p5Hoak/h7kuq8fRJElvj8VS6qAr2f1Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gyywmz5ypukdr265ltj45s3vtnckyvd7qn5ddr8qepj8ktdzsers20cz6t
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSArOE9oRCtvZ3JTdUI4TGFJ
+            Vm05Sms0bXp3T2VPbHNYV294aGsvektVeWk0ClNJS2NOYkZjMjlIdDRIZjE4UEJM
+            K0FYNzExY3VoTnJtUmdMd1JteWZJVjAKLS0tIFFQTEtwaXkxam4raDkxNHVjaDg4
+            Z09ONWp6UjFCTmdiem5xaWpKNUFXaE0KFfPFKRcX+AmTba3RErYSCByQiwRK+iVY
+            j0xCu7+3du66Yk7PkfuIh+c+wu/Ys6GJHMplqKnJwF7fWE5v04mr4Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1kt5aynyagn4t6v4epgl95ls9gpskq49f07j2v797g99zhje8teussmnytu
+    lastmodified: "2027-01-02T13:16:57Z"
+    mac: ENC[AES256_GCM,data:1GVv0oG6KkrWacvKHzqFboK1+473P/eGx4KUATrwm9yUVFdxKiqVLFTqVKGbiH4LrVgsYUMrKyNspdIZ/MSl0WYy9I8TxBWKwXKP5mu5KrO0Ijk+poknAzEzQeOqzOkqJEzUbwKLmdxIfnVbh/bRVdMv+U+hdhoxJN0icDAt2GQ=,iv:UgIHWZArMAYeD23AWRchnHOj8JFZZ0Kj5JRokL+40Bc=,tag:yZTs8kpsp8Z2SEBbgfdvXg==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3

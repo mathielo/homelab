@@ -12,10 +12,11 @@ The homelab is only accessible from the LAN by default — all services live beh
 
 Tailscale IPs mirror the LAN IP scheme for easy mental mapping:
 
-| Host       | LAN IP      | Tailscale IP  | Mnemonic            |
-| ---------- | ----------- | ------------- | ------------------- |
-| k3s-server | 10.10.50.10 | 100.100.50.10 | `10.10` → `100.100` |
-| pihole     | 10.10.53.53 | 100.100.53.53 | `10.10` → `100.100` |
+| Host       | LAN IP       | Tailscale IP   | Mnemonic            |
+| ---------- | ------------ | -------------- | ------------------- |
+| k3s-server | 10.10.50.10  | 100.100.50.10  | `10.10` → `100.100` |
+| pihole     | 10.10.53.53  | 100.100.53.53  | `10.10` → `100.100` |
+| devbox     | 10.10.50.100 | 100.100.50.100 | `10.10` → `100.100` |
 
 These are **static Tailscale IPs**, manually assigned in the Tailscale admin console (Machine settings → Addresses) so they never change. The convention is `100.100.<VLAN>.<host>`, matching the LAN scheme `10.10.<VLAN>.<host>`.
 
@@ -44,7 +45,7 @@ Remote tailnet device
   → MetalLB routes to nginx ingress → backend pod
 ```
 
-The k3s nodes are LAN devices for DNS: the playbook sets `--accept-dns=false` on them, so
+The k3s nodes and devbox are LAN devices for DNS: the playbook sets `--accept-dns=false` on them, so
 they use the Pi-hole VIP, which fails over to pihole-02. Only pihole-01 is on the tailnet,
 so Tailscale DNS has no failover.
 
@@ -87,7 +88,8 @@ Tailscale is installed on hosts via the shared Ansible playbook:
 ansible-playbook -i ansible/inventory.ini ansible/tailscale.yaml --limit <host>
 ```
 
-The playbook uses a reusable auth key from `ansible/tailscale.sops.yaml`. For host-specific setup steps (static IP assignment, admin console config), see:
+The playbook uses a reusable auth key, `tailscale_auth_key` in `ansible/tailscale.sops.yaml`. Keys last 90 days at most, so joining a new host usually needs a [new one](https://login.tailscale.com/admin/settings/keys); hosts already on the tailnet are unaffected. For host-specific setup steps (static IP assignment, admin console config), see:
 
 - [Pi-hole Tailscale setup](../ansible/pihole.md#tailscale)
 - [k3s Tailscale setup](../ansible/k3s.md#tailscale)
+- [Devbox setup](../ansible/devbox.md#setup)
