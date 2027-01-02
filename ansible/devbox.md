@@ -26,7 +26,7 @@ herdr-core has no unit file: the first client to connect starts it as a systemd 
    ```
 
    - `devbox_ssh_private_key`: OpenSSH format, without a passphrase. Its public key is on GitHub as both an **Authentication Key** and a **Signing Key**. Commits are authored and signed as `m6o devbox <devbox@m6o.dev>`, which has to be a verified email on the same GitHub account for them to count as verified.
-   - `devbox_github_token`: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to selected repositories, with **Pull requests** read and write and **Contents** read-only. Merging a pull request needs **Contents** write, so `gh` can manage pull requests but not merge them.
+   - `devbox_github_token`: a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to selected repositories, with **Pull requests** and **Contents** read and write, and **Issues** read-only. **Contents** write is what allows merging.
 
 2. **Playbooks**, from the repo root:
 
