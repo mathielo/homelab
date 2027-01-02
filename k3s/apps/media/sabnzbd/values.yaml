@@ -186,8 +186,8 @@ app-template:
             XDG_CACHE_HOME: /tmp/.cache
             # Renovate updates the tag and the hash together, and its regex expects these two
             # lines adjacent and in this order.
-            PENNE_TAG: "penne-v0.9.1"
-            PENNE_SHA256: 0b72c793e2b207d4b30aeb3570a88e123dba99c85788034c75e19ee8876e7d9a
+            PENNE_TAG: "penne-v0.10.0"
+            PENNE_SHA256: 9ecc5de429b03c41866781aeac7bc03e1052237d3fba1c5bc245363040f7a03d
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
