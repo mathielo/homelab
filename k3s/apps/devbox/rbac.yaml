@@ -1,0 +1,88 @@
+---
+# Read-only cluster identity for devbox (ansible/devbox.yaml writes its
+# kubeconfig). The built-in `view` role covers namespaced workloads, logs and
+# metrics, and excludes Secrets and exec. No write verbs anywhere.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: devbox-reader
+  namespace: devbox
+---
+# Cluster-scoped kinds and CRD groups that `view` leaves out.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: devbox-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups:
+      - argoproj.io
+      - longhorn.io
+      - cert-manager.io
+      - acme.cert-manager.io
+      - helm.cattle.io
+      - metallb.io
+      - snapshot.storage.k8s.io
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+---
+# Prometheus and Loki queries through the API server. The proxy maps GET to
+# `get` and POST to `create`, so this allows GET requests only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: devbox-reader-queries
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["prometheus-server:80", "loki:3100"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devbox-reader-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: devbox-reader
+    namespace: devbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devbox-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: devbox-reader
+subjects:
+  - kind: ServiceAccount
+    name: devbox-reader
+    namespace: devbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devbox-reader-queries
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: devbox-reader-queries
+subjects:
+  - kind: ServiceAccount
+    name: devbox-reader
+    namespace: devbox

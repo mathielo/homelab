@@ -2,6 +2,15 @@
 - name: Configure the Pi devbox
   hosts: devbox
   become: true
+  vars:
+    helm_version: "4.3.3"
+    k9s_version: "0.60.0"
+    yq_version: "v4.55.1"
+    yq_sha256: 69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
+    # kubectl follows the cluster's minor version through the repo path.
+    kubernetes_minor: "{{ k3s_version | regex_search('^v\\d+\\.\\d+') }}"
+    # Public certificate of the cluster's CA (certificate-authority-data).
+    kube_ca: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJlRENDQVIyZ0F3SUJBZ0lCQURBS0JnZ3Foa2pPUFFRREFqQWpNU0V3SHdZRFZRUUREQmhyTTNNdGMyVnkKZG1WeUxXTmhRREUzTnpnM05UWTJPVGd3SGhjTk1qWXdOVEUwTVRBd05EVTRXaGNOTXpZd05URXhNVEF3TkRVNApXakFqTVNFd0h3WURWUVFEREJock0zTXRjMlZ5ZG1WeUxXTmhRREUzTnpnM05UWTJPVGd3V1RBVEJnY3Foa2pPClBRSUJCZ2dxaGtqT1BRTUJCd05DQUFTd1dhYVVHZzk4OHdONzZ4QnRwV2VQdmlEVVNOSWt2Tm4vVm9kQ0puOWUKUGZxbk1xeG90R2hxRTl3RzBWdUZTbFpRUG9Xd0ZWTGRWeGFoQ0lGTFNFVTFvMEl3UURBT0JnTlZIUThCQWY4RQpCQU1DQXFRd0R3WURWUjBUQVFIL0JBVXdBd0VCL3pBZEJnTlZIUTRFRmdRVUVITXd1aFJzbFRNVzVrV0NJNXh1CnJjUkVDSkV3Q2dZSUtvWkl6ajBFQXdJRFNRQXdSZ0loQU5UVWlHUEcrWmpvbUZIZ0c2eUo5ZzZjZC9Dd1BlRG8KUEVyTzNBWGNoZ04vQWlFQThXUlo0VWdQWEppcGxUMVlITmoxcngzSENYaWZKcXM3N0lzeEhId1pMa0k9Ci0tLS0tRU5EIENFUlRJRklDQVRFLS0tLS0K
   tasks:
     - name: Load devbox secrets
       community.sops.load_vars:
@@ -44,14 +53,62 @@
         components: main
         signed_by: "{{ lookup('file', 'devbox/files/github-cli.asc') }}"
 
-    - name: Install git, GitHub CLI and Claude Code
+    - name: Add Kubernetes apt repository
+      deb822_repository:
+        name: kubernetes
+        uris: "https://pkgs.k8s.io/core:/stable:/{{ kubernetes_minor }}/deb/"
+        suites: /
+        signed_by: "{{ lookup('file', 'devbox/files/kubernetes.asc') }}"
+
+    - name: Install packages
       apt:
         name:
-          - git
-          - gh
+          - ansible
           - claude-code
+          - docker-buildx
+          - docker-cli
+          - docker.io
+          - gh
+          - git
+          - jq
+          - kubectl
         state: present
+        install_recommends: false
         update_cache: true
+
+    - name: Install k9s
+      apt:
+        deb: "https://github.com/derailed/k9s/releases/download/v{{ k9s_version }}/k9s_linux_arm64.deb"
+
+    - name: Download Helm
+      get_url:
+        url: "https://get.helm.sh/helm-v{{ helm_version }}-linux-arm64.tar.gz"
+        dest: "/usr/local/src/helm-v{{ helm_version }}.tar.gz"
+        checksum: "sha256:https://get.helm.sh/helm-v{{ helm_version }}-linux-arm64.tar.gz.sha256sum"
+        mode: "0644"
+
+    - name: Install Helm
+      unarchive:
+        src: "/usr/local/src/helm-v{{ helm_version }}.tar.gz"
+        dest: /usr/local/bin
+        remote_src: true
+        include: [linux-arm64/helm]
+        extra_opts: [--strip-components=1]
+        owner: root
+        group: root
+
+    - name: Install yq
+      get_url:
+        url: "https://github.com/mikefarah/yq/releases/download/{{ yq_version }}/yq_linux_arm64"
+        dest: /usr/local/bin/yq
+        checksum: "sha256:{{ yq_sha256 }}"
+        mode: "0755"
+
+    - name: Allow Docker without sudo
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
 
     # herdr-core runs as a systemd user service, which otherwise stops with the
     # last SSH session and takes every agent with it.
@@ -115,6 +172,46 @@
         - { name: user.signingkey, value: ~/.ssh/id_ed25519 }
         - { name: gpg.format, value: ssh }
         - { name: commit.gpgsign, value: "true" }
+
+    - name: Clone the homelab repo
+      become: false
+      git:
+        repo: git@github.com:mathielo/homelab.git
+        dest: "/home/{{ ansible_user }}/src/homelab"
+        update: false
+
+    - name: Ensure .kube directory exists
+      become: false
+      file:
+        path: "/home/{{ ansible_user }}/.kube"
+        state: directory
+        mode: "0700"
+
+    # devbox-reader is read-only, see k3s/apps/devbox/rbac.yaml.
+    - name: Configure kubectl
+      become: false
+      copy:
+        dest: "/home/{{ ansible_user }}/.kube/config"
+        content: |
+          apiVersion: v1
+          kind: Config
+          clusters:
+            - name: homelab
+              cluster:
+                server: https://{{ hostvars['k3s-server'].ansible_host }}:6443
+                certificate-authority-data: {{ kube_ca }}
+          users:
+            - name: devbox-reader
+              user:
+                token: {{ devbox_kube_token }}
+          contexts:
+            - name: homelab
+              context:
+                cluster: homelab
+                user: devbox-reader
+          current-context: homelab
+        mode: "0600"
+      no_log: true
 
     # No automatic reboot: a reboot ends every running agent process, so the
     # operator picks the moment.

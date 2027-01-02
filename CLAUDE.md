@@ -13,6 +13,7 @@ This is a homelab repository for documenting, configuring, and automating a home
 - **User context**: Seasoned developer comfortable with code, learning networking specifics and advanced features.
 - **No git operations**: Do not commit, push, or perform other git operations unless explicitly asked. The user reviews and commits all changes themselves. Don't append reminders that git is theirs ("staged for you", "commit when ready") — it's understood, and the repetition is noise.
 - **Commits made on request** look like the user's own: a short imperative title matching `git log`, no body, no `Co-Authored-By` or session trailers, pushed straight to `main`. The permission covers that one change only.
+- **No attribution in PRs**: never add a "Generated with Claude Code" line or a session link to a PR title, description or comment.
 - **Scripts stay simple**: Flat, sequential commands. No logging helpers, no idempotency/exists guards inside scripts — readability over cleverness (idempotency belongs in the Ansible/GitOps layer, not shell scripts).
 - **Planning docs live in the repo**: Commit planning/runbook docs under the repo (e.g. `docs/` or `plans/`), never in a workstation-only local path.
 - **Keep docs in sync**: The repo is the source of truth, so it must stay accurate. Whenever you spot an outdated/stale doc while doing any task (removed service still listed, renamed path, changed port, etc.), fix it as part of that task. If the fix is genuinely out of scope, flag it explicitly rather than ignore it. Never trust a doc over the live config/manifests — verify, then correct the doc.
@@ -163,6 +164,9 @@ Scheme: `10.10.<VLAN_ID>.x` — VLAN ID doubles as the subnet's third octet.
   - Agent: `k3s-node-01` (M715Q) at `10.10.50.11`
   - Agent: `k3s-node-02` (M70q Gen 5) at `10.10.50.12`
   - MetalLB VIP: `10.10.50.3` (ingress target, split-DNS destination)
+- **devbox** (RPi5, `10.10.50.100`): runs coding agents in herdr-core. Setup: [`ansible/devbox.md`](ansible/devbox.md)
+  - A session there (`hostname` is `devbox`) has a read-only kubeconfig without Secrets or `exec`, and no SOPS key. Report a check that needs more as not checked instead of working around it.
+  - Playbooks, `scripts/rack/*` and `scripts/ytdl-sub-image.sh` run from the workstation only.
 - **Cloudflare**: manages the `m6o.dev` domain, hosts the public website on the apex, and provides DNS-01 challenge validation for Let's Encrypt certificates via cert-manager. No Cloudflare Tunnel — no homelab services are publicly exposed.
 - **Tailscale**: Private overlay network for remote access to k3s services and Pi-hole
   - Tailnet: `qilin-goby.ts.net`
